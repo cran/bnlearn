@@ -55,8 +55,7 @@ double eta = 0;
 
 }/*IRLS_LINPRED*/
 
-/* weighted least squares with just the intercept: the coefficient is the
- * weighted mean of the working response. */
+/* weighted least squares with just the intercept. */
 static void c_wls0(const double *z, const double *w, int n, double *beta) {
 
 long double sw = 0, swz = 0;
@@ -72,9 +71,7 @@ long double sw = 0, swz = 0;
 
 }/*C_WLS0*/
 
-/* weighted least squares with one regressor: closed-form weighted simple
- * regression. a constant regressor is collinear with the intercept, so it is
- * aliased to NA and the intercept absorbs the weighted mean. */
+/* weighted least squares with one regressor: closed-form simple regression. */
 static void c_wls1(const double *X, const double *z, const double *w, int n,
     double *beta) {
 
@@ -119,8 +116,7 @@ double zbar = 0, x1bar = 0, v11 = 0, c1 = 0;
 
 }/*C_WLS1*/
 
-/* weighted least squares with two regressors: closed-form weighted estimates,
- * with the same three collinear configurations handled as in c_ols2(). */
+/* weighted least squares with two regressors: closed-form estimates. */
 static void c_wls2(const double *X, const double *z, const double *w, int n,
     double *beta) {
 
@@ -129,7 +125,7 @@ long double sw = 0, swz = 0, sw1 = 0, sw2 = 0;
 long double s11 = 0, s22 = 0, s12 = 0, s1z = 0, s2z = 0;
 double zbar = 0, x1bar = 0, x2bar = 0;
 double v11 = 0, v22 = 0, v12 = 0, c1 = 0, c2 = 0, den = 0;
-int singular1 = FALSE, singular2 = FALSE;
+bool singular1 = FALSE, singular2 = FALSE;
 
   /* weighted means. */
   for (int i = 0; i < n; i++) {
@@ -202,30 +198,29 @@ int singular1 = FALSE, singular2 = FALSE;
 }/*C_WLS2*/
 
 /* weighted least squares, special-casing small models with closed-form
- * estimates (as c_ols() does) and falling back on the pivoted QR otherwise. */
-int c_weighted_least_squares(const double *X, int n, int p, const double *w,
-    const double *z, double *beta, double *Xs, double *zs) {
+ * estimates and falling back on QR otherwise. */
+static void c_weighted_least_squares(const double *X, int n, int p,
+    const double *w, const double *z, double *beta, double *Xs, double *zs) {
 
 double sd = 0;
 
-  /* closed-form estimates for the null, one- and two-regressor models, avoiding
-   * the QR decomposition (and its allocations) exactly as c_ols() does. */
+  /* closed-form estimates for the null, one- and two-regressor models. */
   if (p == 1) {
 
     c_wls0(z, w, n, beta);
-    return 0;
+    return;
 
   }/*THEN*/
   else if (p == 2) {
 
     c_wls1(X, z, w, n, beta);
-    return 0;
+    return;
 
   }/*THEN*/
   else if (p == 3) {
 
     c_wls2(X, z, w, n, beta);
-    return 0;
+    return;
 
   }/*THEN*/
 
@@ -240,11 +235,8 @@ double sd = 0;
 
   }/*FOR*/
 
-  /* Xs is overwritten by its QR decomposition; fitted values and residuals are
-   * not needed here. */
+  /* Xs is overwritten by its QR decomposition. */
   c_qr(Xs, zs, n, p, NULL, NULL, beta, &sd);
-
-  return 0;
 
 }/*C_WEIGHTED_LEAST_SQUARES*/
 
@@ -254,11 +246,11 @@ int c_irls_logistic(const double *X, int n, int p, const double *y,
     irls_scratch *ws) {
 
 int iter = 0;
-double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws->zs;
+double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new;
+double *Xs = ws->Xs, *zs = ws->zs;
 
-  /* an intercept-only logistic regression has the closed-form maximum likelihood
-   * estimate beta0 = logit(weighted mean of the response), so skip the IRLS loop
-   * entirely. */
+  /* an intercept-only logistic regression has the closed-form maximum
+   * likelihood estimate beta0 = logit(weighted mean of the response). */
   if (p == 1) {
 
     long double sw = 0, swy = 0;
@@ -272,8 +264,7 @@ double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws-
     }/*FOR*/
 
     double pbar = (double)(swy / sw);
-    /* clamp strictly inside (0, 1) to guard against separation, as
-     * irls_inv_logit() does inside the loop. */
+    /* clamp strictly inside (0, 1) to guard against separation. */
     if (pbar < MACHINE_TOL)
       pbar = MACHINE_TOL;
     else if (pbar > 1 - MACHINE_TOL)
@@ -326,9 +317,9 @@ double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws-
 
 }/*C_IRLS_LOGISTIC*/
 
-/* Newton update of the negative-binomial dispersion theta. */
-static double nb_update_theta(const double *X, int n, int p, const double *y,
-    const double *prior_w, const double *beta, double th) {
+/* Newton update of the negative-binomial dispersion theta, given the means. */
+static double nb_update_theta(int n, const double *y, const double *prior_w,
+    const double *mu, double th) {
 
   for (int it = 0; it < THETA_MAX_ITER; it++) {
 
@@ -340,10 +331,7 @@ static double nb_update_theta(const double *X, int n, int p, const double *y,
       if (pw <= 0)
         continue;
 
-      double mu = exp(irls_linpred(X, n, p, beta, i));
-      if (mu < MACHINE_TOL)
-        mu = MACHINE_TOL;
-      double tpm = th + mu;
+      double tpm = th + mu[i];
 
       score += pw * (digamma(th + y[i]) - digamma(th) + log(th) + 1
                      - log(tpm) - (y[i] + th) / tpm);
@@ -378,9 +366,9 @@ static double nb_update_theta(const double *X, int n, int p, const double *y,
 
 }/*NB_UPDATE_THETA*/
 
-/* weighted profile hyper-Poisson score d/d(dispersion). */
-static double hp_disp_score(const double *X, int n, int p, const double *y,
-    const double *prior_w, const double *beta, double disp) {
+/* weighted profile hyper-Poisson d/d(dispersion), given the intensities. */
+static double hp_disp_score(int n, const double *y, const double *prior_w,
+    const double *lambda, double disp) {
 
 double score = 0;
 
@@ -389,11 +377,8 @@ double score = 0;
     double w = prior_w ? prior_w[i] : 1.0;
     if (w <= 0)
       continue;
-    double lambda = exp(irls_linpred(X, n, p, beta, i));
-    if (lambda < MACHINE_TOL)
-      lambda = MACHINE_TOL;
     score += w * (-(digamma(disp + y[i]) - digamma(disp)) -
-                  dlog1F1_db(disp, lambda));
+                  dlog1F1_db(disp, lambda[i]));
 
   }/*FOR*/
 
@@ -401,16 +386,15 @@ double score = 0;
 
 }/*HP_DISP_SCORE*/
 
-/* Newton step for the hyper-Poisson dispersion on the weighted
- * profile score; the dispersion is kept within [DISP_MIN, DISP_MAX]. */
-static double hp_update_dispersion(const double *X, int n, int p,
-    const double *y, const double *prior_w, const double *beta, double disp) {
+/* Newton step for the hyper-Poisson dispersion, weighted profile score. */
+static double hp_update_dispersion(int n, const double *y,
+    const double *prior_w, const double *lambda, double disp) {
 
 double s0 = 0, db = 0, s1 = 0, deriv = 0;
 
-  s0 = hp_disp_score(X, n, p, y, prior_w, beta, disp);
+  s0 = hp_disp_score(n, y, prior_w, lambda, disp);
   db = disp * 1e-4 + 1e-8;
-  s1 = hp_disp_score(X, n, p, y, prior_w, beta, disp + db);
+  s1 = hp_disp_score(n, y, prior_w, lambda, disp + db);
   deriv = (s1 - s0) / db;
 
   if (!R_FINITE(s0) || !R_FINITE(deriv) || fabs(deriv) < MACHINE_TOL)
@@ -426,15 +410,15 @@ double s0 = 0, db = 0, s1 = 0, deriv = 0;
 
 }/*HP_UPDATE_DISPERSION*/
 
-/* weighted count regression by Fisher-scoring IRLS, jointly updating the
- * dispersion, for the family selected by `family`. */
+/* weighted count regression, jointly updating the dispersion. */
 int c_irls_count(glm_family_e family, const double *X, int n, int p,
     const double *y, const double *prior_w, double *beta, double *dispersion,
     int max_iter, double tol, irls_scratch *ws) {
 
 int iter = 0;
 double disp = *dispersion;
-double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws->zs;
+double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new;
+double *Xs = ws->Xs, *zs = ws->zs;
 
   for (iter = 0; iter < max_iter; iter++) {
 
@@ -447,7 +431,6 @@ double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws-
 
       if (family == GLM_NEGBIN) {
 
-        /* mean exp(eta); dmu/deta = mu; weight = mu * theta / (theta + mu). */
         mu = exp(eta);
         if (mu < MACHINE_TOL)
           mu = MACHINE_TOL;
@@ -488,10 +471,18 @@ double *w = ws->w, *z = ws->z, *beta_new = ws->beta_new, *Xs = ws->Xs, *zs = ws-
     }/*FOR*/
 
     /* update the dispersion at the new coefficients. */
+    for (int i = 0; i < n; i++) {
+
+      zs[i] = exp(irls_linpred(X, n, p, beta, i));
+      if (zs[i] < MACHINE_TOL)
+        zs[i] = MACHINE_TOL;
+
+    }/*FOR*/
+
     if (family == GLM_NEGBIN)
-      disp = nb_update_theta(X, n, p, y, prior_w, beta, disp);
+      disp = nb_update_theta(n, y, prior_w, zs, disp);
     else if (family == GLM_HYPERPOISSON)
-      disp = hp_update_dispersion(X, n, p, y, prior_w, beta, disp);
+      disp = hp_update_dispersion(n, y, prior_w, zs, disp);
 
     if (delta < tol) {
 

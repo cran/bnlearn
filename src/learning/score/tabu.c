@@ -3,214 +3,47 @@
 #include "../../include/globals.h"
 #include "../../include/graph.h"
 #include "../../include/learning.h"
-#include "../../math/linear.algebra.h"
+#include "../../math/sparse.amat.h"
 #include "../../minimal/strings.h"
+#include "search.state.h"
 
-void tabu_add(double *cache_value, int *ad, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, SEXP tabu_list, int *cur,
-    int *narcs, int *path, int *scratch, bool debugging);
-void tabu_del(double *cache_value, int *w, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, SEXP tabu_list, int *cur,
-    int *narcs, bool debugging);
-void tabu_rev(double *cache_value, int *b, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, int *update, SEXP tabu_list,
-    int *cur, int *narcs, double *mp, double *np, int *path, int *scratch,
-    bool debugging);
+/* can the arc i -> j be added? (absent in both directions, head below the
+ * parent limit, not blacklisted); shared with hc_to_be_added(). */
+bool is_addable(sparse_amat sam, int i, int j, int *npars, double *mp,
+    int *b, int nbl, int nnodes) {
 
-/* create a numerical compact representation of a network structure (akin to
- * a hash, but not quite) to allow fast comparison and low memory usage. */
-SEXP tabu_hash(SEXP amat, SEXP nodes, SEXP list, SEXP current) {
+  /* test the O(1) gates (self-loop, parent limit) before the has_arc() binary
+   * searches, so a saturated head short-circuits without them. */
+  return (i != j) && (npars[j] < mp[j]) && !has_arc(sam, i, j) &&
+         !has_arc(sam, j, i) && !coord_set_member(b, nbl, CMC(i, j, nnodes));
 
-int *a = INTEGER(amat), nnodes = length(nodes);
-SEXP hash;
-
-  /* compute the hash. */
-  PROTECT(hash = c_amat_hash(a, nnodes));
-
-  /* set the hash into the tabu list. */
-  SET_VECTOR_ELT(list, INT(current), hash);
-
-  UNPROTECT(1);
-
-  return hash;
-
-}/*TABU_HASH*/
-
-/* look up the current model (represented by the adjacency matrix) in the tabu list. */
-int tabu_match(SEXP tabu_list, int *cur, int *amat, int *narcs, int *nnodes) {
-
-int i = 0, j = 0, ntabu = length(tabu_list);
-int *matches = NULL, *target = NULL;
-SEXP tabu_network, hash;
-
-  PROTECT(hash = c_amat_hash(amat, *nnodes));
-  target = INTEGER(hash);
-
-  for (i = 0; i < ntabu; i++) {
-
-    /* extract the network from the tabu list. */
-    tabu_network = VECTOR_ELT(tabu_list, (*cur + i) % ntabu);
-
-    /* this element has not been initialized yet, skip. */
-    if (isNull(tabu_network))
-      continue;
-
-    /* if it has a different number of arcs it can't be the same network, skip. */
-    if (length(tabu_network) != *narcs)
-      continue;
-
-    /* it seems we really need to compare the two networks, so be it. */
-    matches = INTEGER(tabu_network);
-
-    /* if a network in the tabu list matches, return its index in the R-level list. */
-    for (j = 0; j < *narcs; j++) {
-
-      /* since the two array are ordered by construction, a simple
-       * element-by-elements is all it's needed. */
-      if (matches[j] != target[j])
-        goto there;
-
-    }/*FOR*/
-
-    /* all arcs match, the two networks are the same; return the network's
-     * index in the tabu list (R-style, counting from 1). */
-    UNPROTECT(1);
-    return (*cur + i) % ntabu + 1;
-
-there:
-    continue;
-
-  }/*FOR*/
-
-  UNPROTECT(1);
-
-  return 0;
-
-}/*TABU_MATCH*/
-
-/* a single step of tabu search (one arc addition/removal/reversal, plus
- * lookup in the tabu list). */
-SEXP tabu_step(SEXP amat, SEXP nodes, SEXP added, SEXP cache, SEXP reference,
-    SEXP wlmat, SEXP blmat, SEXP tabu_list, SEXP current, SEXP baseline,
-    SEXP nparents, SEXP maxp, SEXP debug) {
-
-int nnodes = length(nodes), narcs = 0, i = 0, j = 0;
-int *am = NULL, *ad = NULL, *w = NULL, *b = NULL;
-int *cur = NULL, counter = 0, update = 1, from = 0, to = 0;
-int *path = NULL, *scratch = NULL;
-double *cache_value = NULL, max = NUM(baseline);
-double *mp = REAL(maxp), *np = REAL(nparents);
-bool debugging = isTRUE(debug);
-SEXP bestop;
-
-  /* allocate and initialize the return value (use FALSE as a canary value). */
-  PROTECT(bestop = allocVector(VECSXP, 3));
-  setAttrib(bestop, R_NamesSymbol, mkStringVec(3, "op", "from", "to"));
-
-  /* allocate and initialize a dummy FALSE object. */
-  SET_VECTOR_ELT(bestop, 0, ScalarLogical(FALSE));
-
-  /* allocate buffers for c_has_path(). */
-  path = Calloc1D(nnodes, sizeof(int));
-  scratch = Calloc1D(nnodes, sizeof(int));
-
-  /* save pointers to the numeric/integer matrices. */
-  cache_value = REAL(cache);
-  ad = INTEGER(added);
-  am = INTEGER(amat);
-  w = INTEGER(wlmat);
-  b = INTEGER(blmat);
-  cur = INTEGER(current);
-
-  /* compute the number of arcs in the network. */
-  for (i = 0; i < nnodes * nnodes; i++)
-    if (am[i] > 0)
-      narcs++;
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0; i < nnodes * nnodes; i++)
-       counter += ad[i];
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to add one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  /* test neighbours by arc addition. */
-  tabu_add(cache_value, ad, am, bestop, nodes, &nnodes, &from, &to, &max,
-    tabu_list, cur, &narcs, path, scratch, debugging);
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0, counter = 0; i < nnodes * nnodes; i++)
-       counter += am[i] * (1 - w[i]);
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to remove one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  /* test neighbours by arc deletion. */
-  tabu_del(cache_value, w, am, bestop, nodes, &nnodes, &from, &to, &max,
-    tabu_list, cur, &narcs, debugging);
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0, counter = 0; i < nnodes; i++)
-       for (j = 0; j < nnodes; j++)
-         counter += am[CMC(i, j, nnodes)] * (1 - b[CMC(j, i, nnodes)]);
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to reverse one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  /* test neighbours by arc reversal. */
-  tabu_rev(cache_value, b, am, bestop, nodes, &nnodes, &from, &to, &max,
-    &update, tabu_list, cur, &narcs, mp, np, path, scratch, debugging);
-
-  /* update the reference scores. */
-  REAL(reference)[to] += cache_value[CMC(from, to, nnodes)];
-  if (update == 2)
-    REAL(reference)[from] += cache_value[CMC(to, from, nnodes)];
-
-  Free1D(path);
-  Free1D(scratch);
-
-  UNPROTECT(1);
-
-  return bestop;
-
-}/*TABU_STEP*/
+}/*IS_ADDABLE*/
 
 /* try to add an arc to the current network, minding the tabu list. */
-void tabu_add(double *cache_value, int *ad, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, SEXP tabu_list, int *cur,
-    int *narcs, int *path, int *scratch, bool debugging) {
+static void tabu_add(double *cache_value, sparse_amat sam, int *b, int nbl,
+    int *npars, double *mp, SEXP bestop, SEXP nodes, int nnodes, int *from,
+    int *to, double *max, search_state *st, int cur, int *path, int *scratch,
+    bool debugging) {
 
 int i = 0, j = 0, idx = 0;
 double temp = 0, tol = MACHINE_TOL;
 
-  for (i = 0; i < *nnodes; i++) {
+  for (i = 0; i < nnodes; i++) {
 
-    for (j = 0; j < *nnodes; j++) {
+    for (j = 0; j < nnodes; j++) {
 
-      /* nothing to see, move along. */
-      if (ad[CMC(i, j, *nnodes)] == 0)
+      /* only consider arcs that can actually be added. */
+      if (!is_addable(sam, i, j, npars, mp, b, nbl, nnodes))
         continue;
 
       /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, *nnodes)];
+      temp = cache_value[CMC(i, j, nnodes)];
 
       if (debugging) {
 
-        Rprintf("  > trying to add %s -> %s.\n", NODE(i), NODE(j));
+        Rprintf("  > trying to add %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
+          LABEL(nodes, i), LABEL(nodes, j), temp);
 
       }/*THEN*/
 
@@ -219,8 +52,7 @@ double temp = 0, tol = MACHINE_TOL;
        * networks stored in the tabu list. */
       if (temp - *max > tol) {
 
-        if (c_has_path(j, i, am, *nnodes, nodes, FALSE, FALSE, path, scratch,
-              FALSE)) {
+        if (c_has_path_sparse(sam, j, i, FALSE, path, scratch)) {
 
           if (debugging)
             Rprintf("    > not adding, introduces cycles in the graph.\n");
@@ -229,16 +61,9 @@ double temp = 0, tol = MACHINE_TOL;
 
         }/*THEN*/
 
-        /* update the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 1;
-        *narcs += 1;
-
-        /* lookup in the tabu list. */
-        idx = tabu_match(tabu_list, cur, am, narcs, nnodes);
-
-        /* undo the changes in the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 0;
-        *narcs -= 1;
+        /* look up the candidate network (this one plus the new arc). */
+        idx = tabu_match(st, cur,
+                st->current_hash ^ coord_hash(CMC(i, j, nnodes)));
 
         if (idx > 0) {
 
@@ -250,10 +75,10 @@ double temp = 0, tol = MACHINE_TOL;
         }/*THEN*/
 
         if (debugging)
-          Rprintf("    @ adding %s -> %s.\n", NODE(i), NODE(j));
+          Rprintf("    @ adding %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
 
         /* update the return value. */
-        bestop_update(bestop, "set", NODE(i), NODE(j));
+        bestop_update(bestop, "set", LABEL(nodes, i), LABEL(nodes, j));
         /* store the node indices to update the reference scores. */
         *from = i;
         *to = j;
@@ -270,52 +95,44 @@ double temp = 0, tol = MACHINE_TOL;
 }/*TABU_ADD*/
 
 /* try to delete an arc from the current network, minding the tabu list. */
-void tabu_del(double *cache_value, int *w, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, SEXP tabu_list, int *cur,
-    int *narcs, bool debugging) {
+static void tabu_del(double *cache_value, int *w, int nwl, sparse_amat sam,
+    SEXP bestop, SEXP nodes, int nnodes, int *from, int *to, double *max,
+    search_state *st, int cur, bool debugging) {
 
-int i = 0, j = 0, idx = 0;
+int i = 0, j = 0, p = 0, idx = 0;
 double temp = 0, tol = MACHINE_TOL;
 
-  for (i = 0; i < *nnodes; i++) {
+  /* iterate over the arcs already in the network (the CSR children). */
+  for (i = 0; i < nnodes; i++) {
 
-    for (j = 0; j < *nnodes; j++) {
+    for (p = sam.rowptr[i]; p < sam.rowptr[i + 1]; p++) {
 
-      /* nothing to see, move along. */
-      if (am[CMC(i, j, *nnodes)] == 0)
-        continue;
+      j = sam.colidx[p];
 
       /* whitelisted arcs are not to be removed, ever. */
-      if (w[CMC(i, j, *nnodes)] == 1)
+      if (coord_set_member(w, nwl, CMC(i, j, nnodes)))
         continue;
 
       /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, *nnodes)];
+      temp = cache_value[CMC(i, j, nnodes)];
 
       if (debugging) {
 
-        Rprintf("  > trying to remove %s -> %s.\n", NODE(i), NODE(j));
+        Rprintf("  > trying to remove %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
+          LABEL(nodes, i), LABEL(nodes, j), temp);
 
       }/*THEN*/
 
       if (temp - *max > tol) {
 
-        /* update the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 0;
-        *narcs -= 1;
-
-        /* lookup in the tabu list. */
-        idx = tabu_match(tabu_list, cur, am, narcs, nnodes);
-
-        /* undo the changes in the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 1;
-        *narcs += 1;
+        /* look up the candidate network (this one minus the arc). */
+        idx = tabu_match(st, cur,
+                st->current_hash ^ coord_hash(CMC(i, j, nnodes)));
 
         if (idx > 0) {
 
-          if (debugging > 0)
+          if (debugging)
             Rprintf("    > not removing, network matches element %d in the tabu list.\n", idx);
 
           continue;
@@ -323,10 +140,10 @@ double temp = 0, tol = MACHINE_TOL;
         }/*THEN*/
 
         if (debugging)
-          Rprintf("    @ removing %s -> %s.\n", NODE(i), NODE(j));
+          Rprintf("    @ removing %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
 
         /* update the return value. */
-        bestop_update(bestop, "drop", NODE(i), NODE(j));
+        bestop_update(bestop, "drop", LABEL(nodes, i), LABEL(nodes, j));
         /* store the node indices to update the reference scores. */
         *from = i;
         *to = j;
@@ -343,47 +160,48 @@ double temp = 0, tol = MACHINE_TOL;
 }/*TABU_DEL*/
 
 /* try to reverse an arc in the current network, minding the tabu list. */
-void tabu_rev(double *cache_value, int *b, int *am, SEXP bestop, SEXP nodes,
-    int *nnodes, int *from, int *to, double *max, int *update, SEXP tabu_list,
-    int *cur, int *narcs, double *mp, double *np, int *path, int *scratch,
-    bool debugging) {
+static void tabu_rev(double *cache_value, int *b, int nbl, sparse_amat sam,
+    SEXP bestop, SEXP nodes, int nnodes, int *from, int *to, double *max,
+    int *update, search_state *st, int cur, double *mp, int *npars, int *path,
+    int *scratch, bool debugging) {
 
-int i = 0, j = 0, idx = 0;
+int i = 0, j = 0, p = 0, idx = 0;
 double temp = 0, tol = MACHINE_TOL;
 
-  for (i = 0; i < *nnodes; i++) {
+  /* iterate over the arcs already in the network (the CSR children). */
+  for (i = 0; i < nnodes; i++) {
 
-    for (j = 0; j < *nnodes; j++) {
+    for (p = sam.rowptr[i]; p < sam.rowptr[i + 1]; p++) {
 
-      /* nothing to see, move along. */
-      if (am[CMC(i, j, *nnodes)] == 0)
-        continue;
+      j = sam.colidx[p];
 
       /* don't reverse an arc if the one in the opposite direction is
        * blacklisted, ever. */
-      if (b[CMC(j, i, *nnodes)] == 1)
+      if (coord_set_member(b, nbl, CMC(j, i, nnodes)))
         continue;
 
       /* do not reverse an arc if that means violating the limit on the
-       * maximum number of parents. */
-      if (np[i] >= *mp)
+       * maximum number of parents of the node that gains one. */
+      if (npars[i] >= mp[i])
         continue;
 
       /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, *nnodes)] + cache_value[CMC(j, i, *nnodes)];
+      temp = cache_value[CMC(i, j, nnodes)] + cache_value[CMC(j, i, nnodes)];
+      /* nuke small values and negative zeroes. */
+      if (fabs(temp) < tol)
+        temp = 0;
 
       if (debugging) {
 
-        Rprintf("  > trying to reverse %s -> %s.\n", NODE(i), NODE(j));
+        Rprintf("  > trying to reverse %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
+          LABEL(nodes, i), LABEL(nodes, j), temp);
 
       }/*THEN*/
 
       if (temp - *max > tol) {
 
-        if (c_has_path(i, j, am, *nnodes, nodes, FALSE, TRUE, path, scratch,
-              FALSE)) {
+        if (c_has_path_sparse(sam, i, j, TRUE, path, scratch)) {
 
           if (debugging)
             Rprintf("    > not reversing, introduces cycles in the graph.\n");
@@ -392,16 +210,9 @@ double temp = 0, tol = MACHINE_TOL;
 
         }/*THEN*/
 
-        /* update the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 0;
-        am[CMC(j, i, *nnodes)] = 1;
-
-        /* lookup in the tabu list. */
-        idx = tabu_match(tabu_list, cur, am, narcs, nnodes);
-
-        /* undo the changes in the adjacency matrix. */
-        am[CMC(i, j, *nnodes)] = 1;
-        am[CMC(j, i, *nnodes)] = 0;
+        /* look up the candidate network (this one with the arc reversed). */
+        idx = tabu_match(st, cur, st->current_hash ^
+                coord_hash(CMC(i, j, nnodes)) ^ coord_hash(CMC(j, i, nnodes)));
 
         if (idx > 0) {
 
@@ -413,10 +224,10 @@ double temp = 0, tol = MACHINE_TOL;
         }/*THEN*/
 
         if (debugging)
-          Rprintf("    @ reversing %s -> %s.\n", NODE(i), NODE(j));
+          Rprintf("    @ reversing %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
 
         /* update the return value. */
-        bestop_update(bestop, "reverse", NODE(i), NODE(j));
+        bestop_update(bestop, "reverse", LABEL(nodes, i), LABEL(nodes, j));
         /* store the node indices to update the reference scores. */
         *from = i;
         *to = j;
@@ -433,3 +244,162 @@ double temp = 0, tol = MACHINE_TOL;
   }/*FOR*/
 
 }/*TABU_REV*/
+
+/* a single step of tabu search (one arc addition/removal/reversal, plus
+ * lookup in the tabu list). */
+SEXP tabu_step(SEXP nodes, SEXP reference, SEXP whitelist, SEXP blacklist,
+    SEXP current, SEXP baseline, SEXP nparents, SEXP maxp, SEXP debug) {
+
+int nnodes = length(nodes), narcs = 0, i = 0, j = 0, p = 0, cur = 0;
+int nwl = length(whitelist), nbl = length(blacklist);
+int *w = NULL, *b = NULL, *coords = NULL, *npars = INTEGER(nparents);
+int counter = 0, update = 1, from = 0, to = 0;
+int *path = NULL, *scratch = NULL;
+double *cache_value = NULL, max = NUM(baseline);
+double *mp = REAL(maxp);
+bool debugging = isTRUE(debug);
+search_state *st = greedy_search;
+sparse_amat sam = { 0 };
+SEXP bestop;
+
+  /* allocate and initialize the return value (use NA as a canary value); the
+   * two trailing slots carry the score deltas of the chosen move, so the
+   * caller can test them without reading the cache. */
+  PROTECT(bestop = allocVector(VECSXP, 5));
+  setAttrib(bestop, R_NamesSymbol,
+    mkStringVec(5, "op", "from", "to", "to.delta", "from.delta"));
+
+  /* no operation has been identified yet. */
+  SET_VECTOR_ELT(bestop, 0, ScalarString(NA_STRING));
+  SET_VECTOR_ELT(bestop, 3, ScalarReal(NA_REAL));
+  SET_VECTOR_ELT(bestop, 4, ScalarReal(NA_REAL));
+
+  /* allocate the depth-first search buffers for the cycle checks. */
+  path = Calloc1D(nnodes, sizeof(int));
+  scratch = Calloc1D(nnodes, sizeof(int));
+
+  /* the current network and its sorted coordinate set come from the state;
+   * candidate networks differ from it by one coordinate, which the tabu-list
+   * lookups compare against without a dense matrix. */
+  narcs = st->narcs;
+  coords = st->coords;
+  sam = sparse_amat_from_coords(coords, narcs, nodes, FALSE);
+
+  /* save pointers to the numeric/integer matrices. */
+  cache_value = st->cache;
+  w = INTEGER(whitelist);
+  b = INTEGER(blacklist);
+  cur = asInteger(current);
+
+  if (debugging) {
+
+    /* count how many arcs are to be tested: the arcs that can be added. */
+    for (i = 0, counter = 0; i < nnodes; i++)
+      for (j = 0; j < nnodes; j++)
+        counter += is_addable(sam, i, j, npars, mp, b, nbl, nnodes);
+
+    Rprintf("----------------------------------------------------------------\n");
+    Rprintf("* trying to add one of %d arcs.\n", counter);
+
+  }/*THEN*/
+
+  /* test neighbours by arc addition. */
+  tabu_add(cache_value, sam, b, nbl, npars, mp, bestop, nodes, nnodes, &from,
+    &to, &max, st, cur, path, scratch, debugging);
+
+  if (debugging) {
+
+    /* count how many arcs are to be tested: the arcs that are not
+     * whitelisted. */
+    for (i = 0, counter = 0; i < narcs; i++)
+      counter += (1 - coord_set_member(w, nwl, coords[i]));
+
+    Rprintf("----------------------------------------------------------------\n");
+    Rprintf("* trying to remove one of %d arcs.\n", counter);
+
+  }/*THEN*/
+
+  /* test neighbours by arc deletion. */
+  tabu_del(cache_value, w, nwl, sam, bestop, nodes, nnodes, &from, &to, &max,
+    st, cur, debugging);
+
+  if (debugging) {
+
+    /* count how many arcs are to be tested: the arcs whose reverse is not
+     * blacklisted, and whose tail is below the parent limit. */
+    for (i = 0, counter = 0; i < nnodes; i++)
+      for (p = sam.rowptr[i]; p < sam.rowptr[i + 1]; p++) {
+
+        j = sam.colidx[p];
+        counter += !coord_set_member(b, nbl, CMC(j, i, nnodes)) &&
+                   (npars[i] < mp[i]);
+
+      }/*FOR*/
+
+    Rprintf("----------------------------------------------------------------\n");
+    Rprintf("* trying to reverse one of %d arcs.\n", counter);
+
+  }/*THEN*/
+
+  /* test neighbours by arc reversal. */
+  tabu_rev(cache_value, b, nbl, sam, bestop, nodes, nnodes, &from, &to, &max,
+    &update, st, cur, mp, npars, path, scratch, debugging);
+
+  /* update the reference scores and return the score deltas of the chosen
+   * move, if any (the "from" delta is only defined for reversals). */
+  if (from != to) {
+
+    REAL(reference)[to] += cache_value[CMC(from, to, nnodes)];
+    if (update == 2)
+      REAL(reference)[from] += cache_value[CMC(to, from, nnodes)];
+
+    SET_VECTOR_ELT(bestop, 3, ScalarReal(cache_value[CMC(from, to, nnodes)]));
+    if (update == 2)
+      SET_VECTOR_ELT(bestop, 4,
+        ScalarReal(cache_value[CMC(to, from, nnodes)]));
+
+  }/*THEN*/
+
+  FreeSparseAMAT(sam);
+  Free1D(path);
+  Free1D(scratch);
+
+  UNPROTECT(1);
+
+  return bestop;
+
+}/*TABU_STEP*/
+
+/* one iteration of the search loop: sync the current network into the state,
+ * store its tabu hash, refresh the score cache and take the best step. */
+SEXP tabu_search_step(SEXP arcs, SEXP nodes, SEXP current, SEXP hash,
+    SEXP data, SEXP score, SEXP extra, SEXP reference, SEXP equivalence,
+    SEXP decomposability, SEXP updated, SEXP whitelist, SEXP blacklist,
+    SEXP nparents, SEXP maxp, SEXP baseline, SEXP debug) {
+
+search_state *st = greedy_search;
+sparse_amat sam = { 0 };
+SEXP bestop;
+
+  /* sync the current network (as a coordinate set) into the search state. */
+  sam = sparse_amat_from_arcs(arcs, nodes, FALSE);
+  search_set_network(st, sam);
+  FreeSparseAMAT(sam);
+
+  /* store the hash of the current network into the tabu ring (tabu search
+   * only). */
+  if (isTRUE(hash))
+    search_hash(st, asInteger(current));
+
+  /* fill the score-delta cache held in the state (modified in place). */
+  score_cache_fill(nodes, data, score, extra, reference, equivalence,
+    decomposability, updated, blacklist, debug);
+
+  /* find and return the best move (the reference score is updated in
+   * place). */
+  bestop = tabu_step(nodes, reference, whitelist, blacklist, current,
+             baseline, nparents, maxp, debug);
+
+  return bestop;
+
+}/*TABU_SEARCH_STEP*/

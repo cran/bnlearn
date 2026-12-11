@@ -2,6 +2,7 @@
 #include "../minimal/common.h"
 #include "fitted.h"
 
+/* map the class of a fitted node to its type. */
 fitted_node_e fitted_node_to_enum(SEXP object) {
 
   if (c_is(object, "bn.fit.dnode"))
@@ -21,6 +22,7 @@ fitted_node_e fitted_node_to_enum(SEXP object) {
 
 }/*FITTED_NODE_TO_ENUM*/
 
+/* map the class of a fitted network to its type. */
 fitted_net_e fitted_net_to_enum(SEXP object) {
 
   if (c_is(object, "bn.fit.dnet"))

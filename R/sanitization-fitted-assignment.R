@@ -21,7 +21,6 @@ check.dnode.rvalue = function(x, node) {
   if ((ndims == 2) && (dims[1] == 1)) {
 
     x = as.table(structure(c(x), names = colnames(x)))
-    names(dimnames(x)) = ""
 
   }#THEN
   # update dims and ndims.
@@ -73,7 +72,8 @@ check.dnode.rvalue = function(x, node) {
 
   }#ELSE
 
-  return(x)
+  # reset the attributes as in the CPTs produced by bn.fit().
+  return(cptattr(x))
 
 }#CHECK.DNODE.RVALUE
 
@@ -147,7 +147,7 @@ check.dnode.rvalue.vs.parents = function(node, new, parents) {
 
   # all parents of discrete nodes must be discrete nodes themselves.
   illegal.parents =
-    sapply(parents, class) %!in% c("bn.fit.dnode", "bn.fit.onode")
+    sapply(parents, class) %notin% c("bn.fit.dnode", "bn.fit.onode")
 
   if (any(illegal.parents))
     stop("node ", node, " is discrete but has continuous parents (",
@@ -166,7 +166,7 @@ check.dnode.rvalue.vs.parents = function(node, new, parents) {
   else {
 
     # check whether the CPT covers all the relevant variables.
-    if (!setequal(names(cpt.levels)[-1], names(parents.levels)))
+    if (!setequal(names(cpt.levels), c(node, names(parents.levels))))
       stop("wrong dimensions for node ", node, ".")
     # now that we are sure that the dimensions are the right ones, reorder
     # them to follow the ordering of the parents in the network.
@@ -196,11 +196,11 @@ check.gnode.rvalue = function(x, node) {
   labels = c(fitted = "fitted values", resid = "residuals")
 
   # custom list of components.
-  if (!is.list(x) || any(names(x) %!in% components))
+  if (!is.list(x) || any(names(x) %notin% components))
     stop("the conditional probability distribution for node ", node,
-         " must be a list with at least one of the following elements:",
-         paste0(" '", components, "'"), ".")
-  if (("coef" %!in% names(x)) || !any(c("sd", "resid") %in% names(x)))
+         " must be a list with at least one of the following elements: ",
+         sQuote(components), ".")
+  if (("coef" %notin% names(x)) || !any(c("sd", "resid") %in% names(x)))
     stop("at least the regression coefficients and either the residuals or ",
       "the residual standard deviation are required for node ", node, ".")
 
@@ -302,7 +302,7 @@ check.gnode.rvalue.vs.parents = function(node, new, parents) {
 
   # all parents of Gaussian nodes must be continuous nodes.
   illegal.parents =
-    sapply(parents, class) %!in% c("bn.fit.gnode", "bn.fit.cgnode")
+    sapply(parents, class) %notin% c("bn.fit.gnode", "bn.fit.cgnode")
 
   if (any(illegal.parents))
     stop("node ", node, " is Gaussian but has discrete parents (",
@@ -343,11 +343,11 @@ check.cgnode.rvalue = function(x, node) {
   labels = c(fitted = "fitted values", resid = "residuals")
 
   # custom list of components.
-  if (!is.list(x) || any(names(x) %!in% components))
+  if (!is.list(x) || any(names(x) %notin% components))
     stop("the conditional probability distribution for node ", node,
-         " must be a list with at least one of the following elements:",
-         paste0(" '", components, "'"), ".")
-  if (("coef" %!in% names(x)) || !any(c("sd", "resid") %in% names(x)))
+         " must be a list with at least one of the following elements: ",
+         sQuote(components), ".")
+  if (("coef" %notin% names(x)) || !any(c("sd", "resid") %in% names(x)))
     stop("at least the regression coefficients and either the residuals or ",
       "the residual standard deviation are required for node ", node, ".")
 
@@ -370,7 +370,7 @@ check.cgnode.rvalue = function(x, node) {
     if ((length(x$configs) == 0) || !is.factor(x$configs))
       stop("the discrete parents' configurations for node ", node,
         " must be a factor.")
-    if (nlevels(x$config) != ncol(x$coef))
+    if (nlevels(x$configs) != ncol(x$coef))
       stop("wrong number of discrete parents' configurations for node ", node, ".")
 
   }#THEN
@@ -399,7 +399,7 @@ check.cgnode.rvalue = function(x, node) {
   else if (!is.null(x$resid)) {
 
     # compute the standard error from the residuals if possible.
-    if (is.null(x$config))
+    if (is.null(x$configs))
       stop("sd is missing, and parents' configurations are required to compute it.")
 
     x$sd = cgsd(x$resid, configs = x$configs,
@@ -417,7 +417,7 @@ check.cgnode.rvalue = function(x, node) {
       stop("the residuals and the fitted values of node ", node,
         " have different lengths.")
   # if any, one parent configuration for each fitted value and residual.
-  if (!is.null(x$config)) {
+  if (!is.null(x$configs)) {
 
     if (!is.null(x$resid) && (length(x$configs) != length(x$resid)))
       stop("parents' configurations and residuals of node ", node,
@@ -466,8 +466,10 @@ check.rvalue.vs.cgnode = function(new, old) {
     # if the new coefficients have labels, they must match.
     check.nodes(colnames(new$coef), graph = colnames(old$coefficients),
       min.nodes = length(colnames(old$coefficients)))
-    # reorder the coefficients to match.
-    new$coef = new$coef[, colnames(old$coefficients), drop = FALSE]
+    # reorder the coefficients and the standard errors to match.
+    map = match(colnames(old$coefficients), colnames(new$coef))
+    new$coef = new$coef[, map, drop = FALSE]
+    new$sd = new$sd[map]
 
   }#THEN
   else {
@@ -641,9 +643,14 @@ check.discrete.parents.configuration = function(config, node,
   else if (is(node, c("bn.fit.cgnode")))
     allowed.parents = node$parents[node$dparents]
 
-  # check the node labels from the list names.
-  check.nodes(names(config), graph = allowed.parents,
-    min.nodes = length(allowed.parents), max.nodes = length(allowed.parents))
+  # the node must have (discrete) parents to choose a configuration of.
+  if (length(allowed.parents) == 0)
+    stop("node ", node$node, " has no discrete parents.")
+  # the configuration must have one value for each parent and nothing else.
+  if (is.null(names(config)) || anyDuplicated(names(config)) ||
+      !setequal(names(config), allowed.parents))
+    stop("the parents configuration must contain one value for each of the",
+      " discrete parents of ", node$node, " (", sQuote(allowed.parents), ").")
 
   # check that only one value is provided for each parent, to get a single
   # configuration.
@@ -662,7 +669,7 @@ check.discrete.parents.configuration = function(config, node,
     if (is.factor(config[[c]]))
       config[[c]] = as.character(config[[c]])
 
-    if (config[[c]] %!in% levels[[c]])
+    if (config[[c]] %notin% levels[[c]])
       stop("the value of parent '", c, "' must be a valid level.")
 
   }#FOR
@@ -678,19 +685,19 @@ check.zihpnode.rvalue = function(x, node) {
   labels = c(fitted = "fitted values", resid = "residuals")
 
   # custom list of components.
-  if (!is.list(x) || any(names(x) %!in% components))
+  if (!is.list(x) || any(names(x) %notin% components))
     stop("the conditional probability distribution for node ", node,
-         " must be a list with at least one of the following elements:",
-         paste0(" '", components, "'"), ".")
-  if (any(c("inflation", "intensity", "dispersion") %!in% names(x)))
+         " must be a list with at least one of the following elements: ",
+         sQuote(components), ".")
+  if (any(c("inflation", "intensity", "dispersion") %notin% names(x)))
     stop("all of 'inflation', 'intensity' and 'dispersion' are required",
       " for node ", node, ".")
 
   if (!is.real.vector(x$inflation))
-    stop("'inflation' must a vector of numeric values, the regression ",
+    stop("'inflation' must be a vector of numeric values, the regression ",
          "coefficients for node ", node, ".")
   if (!is.real.vector(x$intensity))
-    stop("'intensity' must a vector of numeric values, the regression ",
+    stop("'intensity' must be a vector of numeric values, the regression ",
          "coefficients for node ", node, ".")
 
   # ensure that the coefficients are stored as numeric values, not integers.
@@ -839,19 +846,19 @@ check.zinbnode.rvalue = function(x, node) {
   labels = c(fitted = "fitted values", resid = "residuals")
 
   # custom list of components.
-  if (!is.list(x) || any(names(x) %!in% components))
+  if (!is.list(x) || any(names(x) %notin% components))
     stop("the conditional probability distribution for node ", node,
-         " must be a list with at least one of the following elements:",
-         paste0(" '", components, "'"), ".")
-  if (any(c("inflation", "prsucc", "failures") %!in% names(x)))
+         " must be a list with at least one of the following elements: ",
+         sQuote(components), ".")
+  if (any(c("inflation", "prsucc", "failures") %notin% names(x)))
     stop("all of 'inflation', 'prsucc' and 'failures' are required",
       " for node ", node, ".")
 
   if (!is.real.vector(x$inflation))
-    stop("'inflation' must a vector of numeric values, the regression ",
+    stop("'inflation' must be a vector of numeric values, the regression ",
          "coefficients for node ", node, ".")
   if (!is.real.vector(x$prsucc))
-    stop("'prsucc' must a vector of numeric values, the regression coefficients ",
+    stop("'prsucc' must be a vector of numeric values, the regression coefficients ",
          "for node ", node, ".")
 
   # ensure that the coefficients are stored as numeric values, not integers.

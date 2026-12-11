@@ -1,5 +1,5 @@
 
-# compute arcs' strength as the p-value of the test for their removal.
+# compute arc strengths as the p-values of the tests for their removal.
 arc.strength.test = function(network, data, test, alpha, extra.args,
     debug = FALSE) {
 
@@ -16,15 +16,7 @@ arc.strength.test = function(network, data, test, alpha, extra.args,
       network$nodes[[arc[2]]]$parents[network$nodes[[arc[2]]]$parents != arc[1]]
 
     a = indep.test(arc[1], arc[2], parents, data = data, test = test,
-          extra.args = extra.args, alpha = alpha)
-
-    if (debug) {
-
-      cat("  > testing", arc[1], "->", arc[2],
-        "with conditioning set '", parents, "'.\n")
-      cat("    > p-value is", a, ".\n")
-
-    }#THEN
+          extra.args = extra.args, alpha = alpha, debug = debug)
 
     return(a)
 
@@ -54,7 +46,7 @@ arc.strength.test = function(network, data, test, alpha, extra.args,
 
 }#ARC.STRENGTH.TEST
 
-# compute arcs' strength as the difference in score caused by their removal.
+# compute arc strengths as the differences in score caused by their removal.
 arc.strength.score = function(network, data, score, extra, debug = FALSE) {
 
   drop = function(arc) {
@@ -67,8 +59,7 @@ arc.strength.score = function(network, data, score, extra, debug = FALSE) {
     }#THEN
 
     better = score.delta(arc = arc, network = network, data = data,
-               score = score, score.delta = 0,
-               reference.score = reference.score, op = "drop",
+               score = score, reference.score = reference.score, op = "drop",
                extra = extra, decomposable = decomp)
 
     if (debug) {
@@ -82,7 +73,7 @@ arc.strength.score = function(network, data, score, extra, debug = FALSE) {
 
   }#DROP
 
-  # cache nodes' labels.
+  # cache node labels.
   nodes = names(data)
   # set the reference score.
   reference.score = per.node.score(network = network, score = score,
@@ -119,7 +110,7 @@ arc.strength.score = function(network, data, score, extra, debug = FALSE) {
 
 }#ARC.STRENGTH.SCORE
 
-# compute arcs' strength as the relative frequency in boostrapped networks.
+# compute arcs' strength as the relative frequency in bootstrapped networks.
 arc.strength.boot = function(data, cluster = NULL, R, m, algorithm,
     algorithm.args, arcs, cpdag, shuffle = FALSE, debug = FALSE) {
 
@@ -228,8 +219,8 @@ arc.strength.boot = function(data, cluster = NULL, R, m, algorithm,
 
 # compute an approximation of arc and direction strength from the Bayes factors
 # that can be computed from a single MAP network.
-bf.strength.backend = function(x, data, score, extra.args, precBits = 200,
-    debug = FALSE) {
+bf.strength.backend = function(x, data, score, extra.args, illegal = NULL,
+    precBits = 200, debug = FALSE) {
 
   # construct all pairs of nodes.
   nodes = names(x$nodes)
@@ -240,9 +231,7 @@ bf.strength.backend = function(x, data, score, extra.args, precBits = 200,
   all.arcs = data.frame(all.arcs[, 2:1], strength = numeric(nrow(all.arcs)),
                direction = numeric(nrow(all.arcs)))
 
-  # if a score is not decomposable, we stil assume it is possible to compute
-  # score deltas by using only the two incident nodes as targets in
-  # per.node.score().
+  # per.node.score works differently for non-decomposable scores.
   decomposable = is.score.decomposable(score, extra.args)
   amat = amat(x)
 
@@ -261,8 +250,7 @@ bf.strength.backend = function(x, data, score, extra.args, precBits = 200,
     if (debug)
       cat("* considering the arc between", arc["from"], "and", arc["to"], ".\n")
 
-    # first compute the score of the arc without the arc; it is always possible
-    # to do that.
+    # first compute the score without the arc.
     dag.base = drop.arc(x, arc["from"], arc["to"])
     score.base = Rmpfr::mpfr(per.node.score(dag.base, data = data, score = score,
                  targets = arc, extra.args = extra.args), precBits = precBits)
@@ -276,9 +264,18 @@ bf.strength.backend = function(x, data, score, extra.args, precBits = 200,
 
     try.arc = function(arc, score.base) {
 
-      if (!has.path(arc[2], arc[1], nodes, amat, exclude.direct = TRUE)) {
+      if (is.listed(illegal, arc)) {
 
-        new.dag = set.arc(x, arc[1], arc[2], check.cycles = FALSE)
+        bf = Rmpfr::mpfr(0, precBits = precBits)
+
+        if (debug)
+          cat("  > arc ", arc[1], " -> ", arc[2], ": illegal!\n", sep = "")
+
+      }#THEN
+      else if (!has.path(arc[2], arc[1], nodes, amat, exclude.direct = TRUE)) {
+
+        new.dag = set.arc(x, arc[1], arc[2], check.cycles = FALSE,
+                    check.illegal = FALSE)
 
         if (decomposable) {
 
@@ -357,10 +354,9 @@ bf.strength.backend = function(x, data, score, extra.args, precBits = 200,
 
 }#BF.STRENGTH.BACKEND
 
-# compute arcs' strength as the relative frequency in a custom list of
-# network structures/arc sets.
-arc.strength.custom = function(custom.list, nodes, arcs, cpdag, weights = NULL,
-    illegal = NULL, debug = FALSE) {
+# compute arc strengths as relative frequencies in a list of networks/arc sets.
+arc.strength.custom = function(custom.list, nodes, arcs, cpdag, weights,
+    debug = FALSE) {
 
   # allocate and initialize an empty adjacency matrix.
   prob = matrix(0, ncol = length(nodes), nrow = length(nodes))

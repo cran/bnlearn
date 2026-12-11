@@ -3,6 +3,7 @@
 #include "../../minimal/strings.h"
 #include "../tests.h"
 
+/* build the htest object returned by conditional independence tests. */
 SEXP c_create_htest(double stat, SEXP test, double pvalue, double df,
     SEXP extra_args) {
 
@@ -62,7 +63,8 @@ SEXP result, s, n, B, params;
       PROTECT(params = allocVector(REALSXP, 2));
       REAL(params)[0] = df;
       REAL(params)[1] = INT(B);
-      setAttrib(params, R_NamesSymbol, mkStringVec(2, "df", "Monte Carlo samples"));
+      setAttrib(params, R_NamesSymbol,
+        mkStringVec(2, "df", "Monte Carlo samples"));
       SET_VECTOR_ELT(result, 6, params);
       UNPROTECT(1);
 

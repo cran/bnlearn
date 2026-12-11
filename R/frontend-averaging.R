@@ -29,13 +29,12 @@ inclusion.threshold = function(strength) {
 }#INCLUSION.THRESHOLD
 
 # average (the parameters of) multiple bn.fit objects with identical structures.
-mean.bn.fit = function(x, ..., weights = NULL) {
+mean.bn.fit = function(x, ..., weights) {
 
-  # check the bn.fit objects.
+  # check that the objects are bn.fit and have the same nodes.
   fitted = c(list(x), list(...))
-  # check the nodes are the same, and that the object has the right structure.
-  for (s in seq_along(fitted))
-    check.fitted.vs.fitted(fitted[[1]], fitted[[s]])
+  for (s in seq_along(fitted)[-1])
+    fitted[[s]] = check.fitted.vs.fitted(new = fitted[[s]], old = fitted[[1]])
   # check the weights.
   weights = check.weights(weights, length(fitted))
 

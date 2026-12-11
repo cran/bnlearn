@@ -3,7 +3,7 @@
 check.dlingam.maximize = function(method) {
 
   if (missing(method))
-    maximize = "alasso"
+    method = "alasso"
   else if (!identical(method, "alasso"))
     stop("the 'maximize' learning approach can only be 'alasso'.")
 
@@ -43,7 +43,7 @@ check.dlingam.maximize.args = function(method, extra.args, data) {
       extra.args$pmax = ncol(data) + 1
     else if (!is.non.negative.integer(extra.args$pmax) ||
              (extra.args$pmax > ncol(data) + 1))
-      stop("'pmax' must be a positive integer number, at most", ncol(data) + 1, ".")
+      stop("'pmax' must be a non-negative integer number, at most ", ncol(data) + 1, ".")
 
     # likelihood penalty, defaults to BIC.
     extra.args$k =

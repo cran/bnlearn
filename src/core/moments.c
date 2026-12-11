@@ -47,7 +47,7 @@ long double sum = 0;
 
 }/*C_MEANVEC*/
 
-/* compute a vector of variances from a set of variables. */
+/* compute a vector of sums of squared errors from a set of variables. */
 void c_ssevec(double **data, double *sse, double *means, int nrow, int ncol,
     int first) {
 
@@ -56,7 +56,7 @@ long double sum = 0;
 
   for (i = first; i < ncol; i++) {
 
-    for (sum = 0, j = 0 ; j < nrow; j++)
+    for (sum = 0, j = 0; j < nrow; j++)
       sum += (data[i][j] - means[i]) * (data[i][j] - means[i]);
 
     sse[i] = sum;
@@ -77,50 +77,54 @@ void c_sd(double *xx, int nobs, int p, double mean, double *sd) {
 
 }/*C_SD*/
 
-/* compute one standard deviation per stratum. */
+/* compute one standard deviation per stratum, skipping incomplete cases. */
 void c_cgsd(double *xx, int *z, int *nz, int nobs, int nstrata, int p,
-  long double *means, double *sd) {
+    long double *means, double *sd) {
 
-int i = 0, *nnz = NULL;
+int i = 0, s = 0, *nnz = NULL;
 long double *ssr = NULL, *mm = NULL;
 
   /* allocate the accumulators. */
   ssr = Calloc1D(nstrata, sizeof(long double));
 
-  /* allocate and compute the per-stratum sample sizes, if needed. */
-  if (!nz) {
+  /* use the per-stratum sample sizes and means if provided... */
+  nnz = nz ? nz : Calloc1D(nstrata, sizeof(int));
+  mm = means ? means : Calloc1D(nstrata, sizeof(long double));
 
-    nnz = Calloc1D(nstrata, sizeof(int));
-    for (i = 0; i < nobs; i++)
-      nnz[z[i] - 1]++;
+  /* ... and compute those that are not, in a single pass. */
+  if (!nz || !means) {
+
+    for (i = 0; i < nobs; i++) {
+
+      if ((z[i] == NA_INTEGER) || ISNAN(xx[i]))
+        continue;
+
+      s = z[i] - 1;
+      if (!nz)
+        nnz[s]++;
+      if (!means)
+        mm[s] += xx[i];
+
+    }/*FOR*/
+
+    if (!means)
+      for (i = 0; i < nstrata; i++)
+        if (nnz[i] != 0)
+          mm[i] /= nnz[i];
 
   }/*THEN*/
-  else {
 
-    nnz = nz;
+  /* compute the per-stratum sum of the squared residuals. */
+  for (i = 0; i < nobs; i++) {
 
-  }/*ELSE*/
+    if ((z[i] == NA_INTEGER) || ISNAN(xx[i]))
+      continue;
 
-  /* allocate and compute the per-stratum means, if needed. */
-  if (!means) {
+    s = z[i] - 1;
+    ssr[s] += (xx[i] - mm[s]) * (xx[i] - mm[s]);
 
-    mm = Calloc1D(nstrata, sizeof(long double));
-    for (i = 0; i < nobs; i++)
-      mm[z[i] - 1] += xx[i];
-    for (i = 0; i < nstrata; i++)
-      if (nnz[i] != 0)
-        mm[i] /= nnz[i];
+  }/*FOR*/
 
-  }/*THEN*/
-  else {
-
-    mm = means;
-
-  }/*ELSE*/
-
-  /* compute the per-stratum sum of the squares residuals. */
-  for (i = 0; i < nobs; i++)
-    ssr[z[i] - 1] += (xx[i] - mm[z[i] - 1]) * (xx[i] - mm[z[i] - 1]);
   /* compute the standard deviations appropriately. */
   for (i = 0; i < nstrata; i++) {
 

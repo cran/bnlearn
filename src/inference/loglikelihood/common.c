@@ -1,37 +1,23 @@
 #include "../../include/rcore.h"
 #include "../../core/data.table.h"
 #include "../../fitted/fitted.h"
+#include "loglikelihood.h"
 
-/* check whether the data are complete for all the local distributions of
- * interest. */
+/* are the data incomplete for any of the local distributions of interest? */
 bool check_locally_incomplete_data(fitted_bn bn, meta m, bool debugging) {
-
-bool early_return = FALSE;
 
   for (int i = 0; i < m.ncols; i++) {
 
     if (!m.flag[i].fixed)
       continue;
 
-    /* for the data to be locally complete, the node itself... */
-    if (!m.flag[i].complete) {
+    /* the node itself and all its parents must be complete. */
+    bool incomplete = !m.flag[i].complete;
 
-      early_return  = TRUE;
-      goto incomplete_data;
+    for (int j = 0; (j < bn.ldists[i].nparents) && !incomplete; j++)
+      incomplete = !m.flag[bn.ldists[i].parents[j]].complete;
 
-    }/*THEN*/
-
-    /* ... and its parents must be complete. */
-    for (int j = 0; j < bn.ldists[i].nparents; j++)
-       if (!m.flag[bn.ldists[i].parents[j]].complete) {
-
-         early_return = TRUE;
-         goto incomplete_data;
-
-       }/*THEN*/
-
-incomplete_data:
-    if (early_return) {
+    if (incomplete) {
 
       if (debugging)
         Rprintf("* incomplete data for node %s, the log-likelihood is NA.\n",
@@ -46,4 +32,3 @@ incomplete_data:
   return FALSE;
 
 }/*CHECK_LOCALLY_INCOMPLETE_DATA*/
-

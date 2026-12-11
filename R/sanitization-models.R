@@ -57,8 +57,8 @@ check.fit = function(bn) {
   # assumptions (and may have more optional ones, say, for classifiers).
   if (!is(bn, available.fitted)) {
 
-    stop(sprintf("%s must be an object of class '%s'.",
-           deparse(substitute(bn)), paste(available.fitted, collapse = "', '")))
+    stop(sprintf("%s must be an object of class %s.",
+           deparse(substitute(bn)), sQuote(available.fitted)))
 
   }#THEN
 

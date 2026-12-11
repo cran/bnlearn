@@ -38,7 +38,7 @@ typedef struct {
 
       int ndims;       /* number of dimensions of the CPT. */
       int *dims;       /* dimensions of the CPT. */
-      int nconfigs;    /* number of parents configurations. */
+      int nconfigs;    /* number of parent configurations. */
       char **levels;   /* labels of the levels. */
       double *cpt;     /* conditional probability table. */
 
@@ -56,10 +56,10 @@ typedef struct {
 
       int ndparents;   /* number of discrete parents. */
       int ngparents;   /* number of continuous parents. */
-      int *dparents;   /* indexes of the discrete parents in the parents array. */
-      int *gparents;   /* indexes of the continuous parents in the parents array. */
+      int *dparents;   /* indexes of the discrete parents in 'parents'. */
+      int *gparents;   /* indexes of the continuous parents in 'parents'. */
       int ncoefs;      /* number of regression coefficients. */
-      int nconfigs;    /* number of discrete parents configurations. */
+      int nconfigs;    /* number of discrete parent configurations. */
       double *coefs;   /* regression coefficients. */
       double *sd;      /* standard errors of the residuals. */
 
@@ -99,7 +99,7 @@ typedef struct {
 } fitted_bn;
 
 fitted_bn fitted_network_from_SEXP(SEXP fitted);
-void print_fitted_network(fitted_bn);
+void print_fitted_network(fitted_bn bn);
 void FreeFittedBN(fitted_bn bn);
 
 void topological_sort_bn(fitted_bn fitted, int *poset);

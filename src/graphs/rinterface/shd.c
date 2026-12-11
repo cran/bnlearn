@@ -1,8 +1,8 @@
 #include "../../include/rcore.h"
 #include "../../include/graph.h"
-#include "../../math/linear.algebra.h"
 #include "../../minimal/common.h"
 
+/* count the pairs of nodes that are connected differently in two networks. */
 SEXP shd(SEXP learned, SEXP golden, SEXP debug) {
 
 int i = 0, j = 0, c1 = 0, c2 = 0, shd = 0, nnodes = 0;
@@ -17,13 +17,11 @@ SEXP temp, nodes, l, r;
 
   /* get the arcs of the learned network. */
   temp = getListElement(learned, "arcs");
-  /* build the adjacency matrix. */
   PROTECT(l = arcs2amat(temp, nodes));
   lrn = INTEGER(l);
 
-  /* get the arcs of the golden standard network. */
+  /* get the arcs of the true network. */
   temp = getListElement(golden, "arcs");
-  /* build the adjacency matrix. */
   PROTECT(r = arcs2amat(temp, nodes));
   ref = INTEGER(r);
 
@@ -41,29 +39,28 @@ SEXP temp, nodes, l, r;
 
       if (debugging) {
 
-        Rprintf("* arcs between %s and %s do not match.\n", NODE(i), NODE(j));
+        Rprintf("* arcs between %s and %s do not match.\n", LABEL(nodes, i), LABEL(nodes, j));
 
         if ((lrn[c1] == 1) && (lrn[c2] == 1))
-          Rprintf("  > the learned network contains %s - %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the learned network contains %s - %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((lrn[c1] == 0) && (lrn[c2] == 0))
-          Rprintf("  > the learned network contains no arc between %s and %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the learned network contains no arc between %s and %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((lrn[c1] == 1) && (lrn[c2] == 0))
-          Rprintf("  > the learned network contains %s -> %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the learned network contains %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((lrn[c1] == 0) && (lrn[c2] == 1))
-          Rprintf("  > the learned network contains %s -> %s.\n", NODE(j), NODE(i));
+          Rprintf("  > the learned network contains %s -> %s.\n", LABEL(nodes, j), LABEL(nodes, i));
 
         if ((ref[c1] == 1) && (ref[c2] == 1))
-          Rprintf("  > the true network contains %s - %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the true network contains %s - %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((ref[c1] == 0) && (ref[c2] == 0))
-          Rprintf("  > the true network contains no arc between %s and %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the true network contains no arc between %s and %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((ref[c1] == 1) && (ref[c2] == 0))
-          Rprintf("  > the true network contains %s -> %s.\n", NODE(i), NODE(j));
+          Rprintf("  > the true network contains %s -> %s.\n", LABEL(nodes, i), LABEL(nodes, j));
         else if ((ref[c1] == 0) && (ref[c2] == 1))
-          Rprintf("  > the true network contains %s -> %s.\n", NODE(j), NODE(i));
+          Rprintf("  > the true network contains %s -> %s.\n", LABEL(nodes, j), LABEL(nodes, i));
 
       }/*THEN*/
 
-      /* increase the distance by one. */
       shd++;
 
     }/*FOR*/

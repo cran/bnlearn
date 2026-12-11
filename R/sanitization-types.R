@@ -142,7 +142,7 @@ check.data.frame.finite = function(x) {
 # check logical flags.
 check.logical = function(bool) {
 
-  if (!is.logical(bool) || is.na(bool) || (length(bool) != 1))
+  if (!is.logical(bool) || (length(bool) != 1) || is.na(bool))
     stop(sprintf("%s must be a logical value (TRUE/FALSE).",
            deparse(substitute(bool))))
 

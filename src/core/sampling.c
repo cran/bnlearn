@@ -1,5 +1,4 @@
 #include "../include/rcore.h"
-#include "../math/linear.algebra.h"
 #include "allocations.h"
 #include "sampling.h"
 
@@ -26,7 +25,7 @@ int i = 0, j = 0;
 
 }/*SAMPLENOREPLACE*/
 
-/* sampling with replacement and equal probabilties, internal copy of the
+/* sampling with replacement and equal probabilities, internal copy of the
  * SampleReplace function in src/main/random.c.
  * Copyright (C) 1995, 1996  Robert Gentleman and Ross Ihaka
  * Copyright (C) 1997--2010  The R Development Core Team
@@ -34,14 +33,14 @@ int i = 0, j = 0;
  * licensed under "GPLv2 or later" licence. */
 void SampleReplace(int k, int n, int *y, int *x) {
 
-int i;
+int i = 0;
 
   for (i = 0; i < k; i++)
     y[i] = x[(int)((double)n * unif_rand())];
 
 }/*SAMPLEREPLACE*/
 
-/* sampling with replacement and unequal probabilties, internal copy of the
+/* sampling with replacement and unequal probabilities, internal copy of the
  * ProbSampleReplace function in src/main/random.c.
  * Copyright (C) 1995, 1996  Robert Gentleman and Ross Ihaka
  * Copyright (C) 1997--2010  The R Development Core Team
@@ -61,7 +60,7 @@ int i = 0, j = 0;
   revsort(probs, values, nprobs);
 
   /* compute cumulative probabilities. */
-  for (i = 1 ; i < nprobs; i++)
+  for (i = 1; i < nprobs; i++)
     probs[i] += probs[i - 1];
 
   /* generate the sample. */
@@ -79,6 +78,8 @@ int i = 0, j = 0;
 
 }/*PROBSAMPLEREPLACE*/
 
+/* sampling with replacement from the conditional distributions selected by
+ * 'conf'. */
 void CondProbSampleReplace(int nprobs, int nconf, double *probs, int *conf,
     int *values, int ns, int *samples, bool *warn) {
 
@@ -100,8 +101,7 @@ bool *prepd = NULL;
 
     }/*THEN*/
 
-    /* prepare the cumulative probabilities only for the conditional
-       distributions we are effectively sampling from. */
+    /* cumulative probabilities only for the distributions in use. */
     if (!prepd[conf[i]]) {
 
       /* sort the probabilities in descending order. */
@@ -109,12 +109,12 @@ bool *prepd = NULL;
         values[CMC(j, conf[i], nprobs)] = j + 1;
       revsort(probs + conf[i] * nprobs, values + conf[i] * nprobs, nprobs);
       /* compute cumulative probabilities. */
-      for (j = 1 ; j < nprobs; j++)
+      for (j = 1; j < nprobs; j++)
         probs[CMC(j, conf[i], nprobs)] += probs[CMC(j - 1, conf[i], nprobs)];
       /* flag the conditional distribution to avoid preparing it again. */
       prepd[conf[i]] = TRUE;
 
-    }/*FOR*/
+    }/*THEN*/
 
     /* check whether the conditional distribution is missing. */
     if (ISNAN(probs[CMC(0, conf[i], nprobs)])) {
@@ -127,7 +127,7 @@ bool *prepd = NULL;
 
     rU = unif_rand();
 
-    for (j = 0; j < nprobs; j++)
+    for (j = 0; j < nprobs - 1; j++)
       if (rU <= probs[CMC(j, conf[i], nprobs)])
         break;
 

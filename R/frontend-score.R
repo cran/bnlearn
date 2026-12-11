@@ -1,18 +1,23 @@
 
 # compute the score of a network.
-network.score = function(x, data, type = NULL, ..., by.node = FALSE,
+network.score = function(x, data, type, ..., by.node = FALSE,
     debug = FALSE) {
 
   check.bn(x)
   check.logical(by.node)
   check.logical(debug)
-  # the original data set is needed.
   data = check.data(data, allow.missing = TRUE)
   # check the network against the data.
   check.bn.vs.data(x, data)
   # if the network is only partially directed: tentatively extend it until we
   # can validate the other arguments, then check again.
   if (!is.completely.directed(x)) {
+
+    # trying to extend a skeleton (as opposed to a CPDAG) is probably not
+    # meaningful.
+    if (!is.null(x$learning$undirected) && x$learning$undirected)
+      warning(deparse(substitute(x)), " is just a skeleton (no arc directions ",
+        "have been learned) and trying to extend it is probably wrong.")
 
     x = cpdag.extension(x)
     recheck.extendability = TRUE
@@ -41,8 +46,8 @@ network.score = function(x, data, type = NULL, ..., by.node = FALSE,
 
   if (recheck.extendability) {
 
-    # it turns out that the score is not score equivalent, so extending the
-    # network into a DAG did not make sense.
+    # in retrospect, extending the network into a DAG does not make sense
+    # without score equivalence.
     if (!is.score.equivalent(type, data, extra.args))
       stop("the graph is only partially directed.")
 
@@ -62,11 +67,14 @@ network.score = function(x, data, type = NULL, ..., by.node = FALSE,
 # AIC method for class 'bn', an alias of score(..., type = "aic")
 AIC.bn = function(object, data, ..., k = 1) {
 
-  # check which type of data we are dealing with.
   type = data.type(data)
 
   # argument sanitization is performed in the network.score() function.
-  if (type %in% discrete.data.types)
+  if (object$learning$test %in% available.zihp.scores)
+    network.score(object, data = data, type = "aic-zihp", k = k, ...)
+  else if (object$learning$test %in% available.zinb.scores)
+    network.score(object, data = data, type = "aic-zinb", k = k, ...)
+  else if (type %in% discrete.data.types)
     network.score(object, data = data, type = "aic", k = k, ...)
   else if (type == "continuous")
     network.score(object, data = data, type = "aic-g", k = k, ...)
@@ -78,11 +86,14 @@ AIC.bn = function(object, data, ..., k = 1) {
 # BIC method for class 'bn', an alias of score(..., type = "bic")
 BIC.bn = function(object, data, ...) {
 
-  # check which type of data we are dealing with.
   type = data.type(data)
 
   # argument sanitization is performed in the network.score() function.
-  if (type %in% discrete.data.types)
+  if (object$learning$test %in% available.zihp.scores)
+    network.score(object, data = data, type = "bic-zihp", ...)
+  else if (object$learning$test %in% available.zinb.scores)
+    network.score(object, data = data, type = "bic-zinb", ...)
+  else if (type %in% discrete.data.types)
     network.score(object, data = data, type = "bic", ...)
   else if (type == "continuous")
     network.score(object, data = data, type = "bic-g", ...)
@@ -94,11 +105,14 @@ BIC.bn = function(object, data, ...) {
 # logLik method for class 'bn', an alias of score(..., type = "loglik")
 logLik.bn = function(object, data, ...) {
 
-  # check which type of data we are dealing with.
   type = data.type(data)
 
   # argument sanitization is performed in the network.score() function.
-  if (type %in% discrete.data.types)
+  if (object$learning$test %in% available.zihp.scores)
+    network.score(x = object, data = data, type = "loglik-zihp", ...)
+  else if (object$learning$test %in% available.zinb.scores)
+    network.score(x = object, data = data, type = "loglik-zinb", ...)
+  else if (type %in% discrete.data.types)
     network.score(x = object, data = data, type = "loglik", ...)
   else if (type == "continuous")
     network.score(x = object, data = data, type = "loglik-g", ...)
@@ -112,8 +126,7 @@ alpha.star = function(x, data, debug = FALSE) {
 
   check.bn(x)
   check.logical(debug)
-  # the original data set is needed.
-  check.data(data, allowed.types = discrete.data.types)
+  data = check.data(data, allowed.types = discrete.data.types)
   # check the network against the data.
   check.bn.vs.data(x, data)
   # no score if the graph is partially directed.
@@ -146,27 +159,30 @@ BF = function(num, den, data, score, ..., log = TRUE) {
     stop("the graph in the denominator on the BF is only partially directed.")
 
   # make sure the score function is suitable for computing a Bayes factor.
-  data.type = attr(data, "metadata")$type
+  validated.score =
+    check.score(score, data = data,
+      allowed = c(available.discrete.bayesian.scores,
+                  available.continuous.bayesian.scores,
+                  available.omnibus.scores,
+                  grep("bic", available.scores, value = TRUE),
+                  "pnal", "pnal-g", "pnal-cg"))
 
-  if (missing(score)) {
-
-    if (data.type %in% discrete.data.types)
-      score = "bde"
-    else if (data.type %in% continuous.data.types)
-      score = "bge"
-    else if (data.type %in% mixed.data.types)
-      score = "bic-cg"
-
-  }#THEN
-  else {
-
-    score = check.score(score, data = data,
-              allowed = c(available.discrete.bayesian.scores,
-                          available.continuous.bayesian.scores,
-                          available.omnibus.scores,
-                          grep("bic", available.scores, value = TRUE)))
-
-  }#ELSE
+  # the default is the posterior score or the zero-inflated BIC for complete
+  # data, and the penalized node-average likelihood for incomplete data.
+  if (!missing(score))
+    score = validated.score
+  else if (validated.score == "bic")
+    score = "bde"
+  else if ((validated.score == "bic-g") &&
+           (num$learning$test %in% available.zihp.scores))
+    score = "bic-zihp"
+  else if ((validated.score == "bic-g") &&
+           (num$learning$test %in% available.zinb.scores))
+    score = "bic-zinb"
+  else if (validated.score == "bic-g")
+    score = "bge"
+  else
+    score = validated.score
 
   # check whether the networks are valid for the score.
   check.arcs.against.assumptions(num$arcs, data, score)
@@ -176,7 +192,7 @@ BF = function(num, den, data, score, ..., log = TRUE) {
   extra.args = check.score.args(score = score, network = num,
                  data = data, extra.args = list(...), learning = FALSE)
 
-  # if a graph prior is used, this in not a Bayes factor any longer.
+  # if a graph prior is used, this is not a Bayes factor any longer.
   if (!is.null(extra.args$prior) && extra.args$prior != "uniform")
     warning("using a non-uniform graph prior means this is not a Bayes factor.")
 
@@ -204,7 +220,7 @@ BF = function(num, den, data, score, ..., log = TRUE) {
                 targets = different, extra.args = extra.args)
 
   # compute the Bayes factor on the log-scale, and taking the difference between
-  # local distributions before summing to minimise numeric problems.
+  # local distributions before summing to minimize numeric problems.
   logBF = sum(logBF.num - logBF.den)
 
   return(ifelse(log, logBF, exp(logBF)))

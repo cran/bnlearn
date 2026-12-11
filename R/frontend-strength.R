@@ -1,6 +1,6 @@
 
 # measure the strength of the arcs in a directed graph.
-arc.strength = function(x, data, criterion = NULL, ..., debug = FALSE) {
+arc.strength = function(x, data, criterion, ..., debug = FALSE) {
 
   check.bn(x)
   check.logical(debug)
@@ -15,7 +15,7 @@ arc.strength = function(x, data, criterion = NULL, ..., debug = FALSE) {
   # check the network against the data.
   check.bn.vs.data(x, data)
   # check the score or the test or whatever is used to measure strength.
-  if (is.null(criterion)) {
+  if (missing(criterion) || is.null(criterion)) {
 
     # if no criterion is specified use either the default one or the
     # one used by the learning algorithm.
@@ -44,6 +44,7 @@ arc.strength = function(x, data, criterion = NULL, ..., debug = FALSE) {
 
     # sanitize the alpha threshold.
     alpha = check.alpha(extra.args$alpha, network = x)
+    extra.args$alpha = NULL
     # check the optional arguments to the test.
     extra.args = check.test.args(test = criterion, extra.args = extra.args,
                    network = x, data = data)
@@ -84,8 +85,8 @@ arc.strength = function(x, data, criterion = NULL, ..., debug = FALSE) {
 # that can be computed from a single MAP network.
 bf.strength = function(x, data, score, ..., debug = FALSE) {
 
-  # check whether Rmpfr is loaded.
   check.and.load.package("Rmpfr")
+
   # check x's class and get the node labels.
   check.bn(x)
   nodes = names(x$nodes)
@@ -100,27 +101,30 @@ bf.strength = function(x, data, score, ..., debug = FALSE) {
   check.logical(debug)
 
   # make sure the score function is suitable for computing a Bayes factor.
-  data.type = attr(data, "metadata")$type
+  validated.score =
+    check.score(score, data = data,
+      allowed = c(available.discrete.bayesian.scores,
+                  available.continuous.bayesian.scores,
+                  available.omnibus.scores,
+                  grep("bic", available.scores, value = TRUE),
+                  "pnal", "pnal-g", "pnal-cg"))
 
-  if (missing(score)) {
-
-    if (data.type %in% discrete.data.types)
-      score = "bde"
-    else if (data.type %in% continuous.data.types)
-      score = "bge"
-    else if (data.type %in% mixed.data.types)
-      score = "bic-cg"
-
-  }#THEN
-  else {
-
-    score = check.score(score, data = data,
-              allowed = c(available.discrete.bayesian.scores,
-                          available.continuous.bayesian.scores,
-                          available.omnibus.scores,
-                          grep("bic", available.scores, value = TRUE)))
-
-  }#ELSE
+  # the default is the posterior score or the zero-inflated BIC for complete
+  # data, and the penalized node-average likelihood for incomplete data.
+  if (!missing(score))
+    score = validated.score
+  else if (validated.score == "bic")
+    score = "bde"
+  else if ((validated.score == "bic-g") &&
+           (x$learning$test %in% available.zihp.scores))
+    score = "bic-zihp"
+  else if ((validated.score == "bic-g") &&
+           (x$learning$test %in% available.zinb.scores))
+    score = "bic-zinb"
+  else if (validated.score == "bic-g")
+    score = "bge"
+  else
+    score = validated.score
 
   # check whether the network is valid for the score.
   check.arcs.against.assumptions(x$arcs, data, score)
@@ -129,14 +133,17 @@ bf.strength = function(x, data, score, ..., debug = FALSE) {
   extra.args = check.score.args(score = score, network = x,
                  data = data, extra.args = list(...), learning = FALSE)
 
-  res = bf.strength.backend(x = x, data = data, score = score, debug = debug,
-          extra.args = extra.args)
+  # arcs that violate the assumptions of the score.
+  illegal = list.illegal.arcs(nodes = names(data), data = data,
+              criterion = score)
+
+  res = bf.strength.backend(x = x, data = data, score = score,
+          illegal = illegal, debug = debug, extra.args = extra.args)
 
   # add extra information for strength.plot() and averaged.network().
   res = structure(res, nodes = nodes, method = "bayes-factor",
-          threshold = threshold(res), class = c("bn.strength", class(res)))
-  attr(res, "illegal") = list.illegal.arcs(nodes = names(data), data = data,
-                           criterion = score)
+          threshold = 1, class = c("bn.strength", class(res)))
+  attr(res, "illegal") = illegal
 
   return(res)
 
@@ -144,7 +151,7 @@ bf.strength = function(x, data, score, ..., debug = FALSE) {
 
 # compute the strength of all possible arcs from a list of network
 # structures/arc sets.
-custom.strength = function(networks, nodes, weights = NULL, cpdag = TRUE,
+custom.strength = function(networks, nodes, weights, cpdag = TRUE,
     debug = FALSE) {
 
   illegal = NULL
@@ -211,7 +218,7 @@ custom.strength = function(networks, nodes, weights = NULL, cpdag = TRUE,
   weights = check.weights(weights, length(networks))
 
   res = arc.strength.custom(custom.list = networks, nodes = nodes, cpdag = cpdag,
-          arcs = NULL, weights = weights, illegal = illegal, debug = debug)
+          arcs = NULL, weights = weights, debug = debug)
 
   # add extra information for strength.plot() and averaged.network().
   res = structure(res, nodes = nodes, method = "bootstrap",
@@ -224,13 +231,15 @@ custom.strength = function(networks, nodes, weights = NULL, cpdag = TRUE,
 }#CUSTOM.STRENGTH
 
 # average multiple bn.strength objects.
-mean.bn.strength = function(x, ..., weights = NULL) {
+mean.bn.strength = function(x, ..., weights) {
 
   # check the bn.strength objects.
   strength = c(list(x), list(...))
 
   method = character(length(strength))
-  nodes = unique(c(x[, "from"], x[, "to"]))
+  # the first object is the reference for the node set.
+  check.bn.strength(x)
+  nodes = attr(x, "nodes")
 
   for (s in seq_along(strength)) {
 
@@ -253,7 +262,7 @@ mean.bn.strength = function(x, ..., weights = NULL) {
   # strength/direction probabilities.
   if (any(method != method[1]))
     stop("all the bn.strength objects must be computed from either a score, ",
-      "a conditional independence test, or bootstrap resampling.")
+      "a conditional independence test, bootstrap resampling or Bayes factors.")
 
   # check the weights.
   weights = check.weights(weights, length(strength))

@@ -1,22 +1,23 @@
 #include "../../include/rcore.h"
 #include "../../core/allocations.h"
 #include "../../core/contingency.tables.h"
+#include "../../include/globals.h"
 #include "../tests.h"
 
 /* initialize the table of log-factorials. */
 #define allocfact(n) \
   do { \
-  fact = Calloc1D(n + 1, sizeof(double)); \
-  fact[0] = 0.; \
-  for(k = 1; k <= n; k++) \
-    fact[k] = lgammafn((double) (k + 1)); \
+    fact = Calloc1D(n + 1, sizeof(double)); \
+    fact[0] = 0.; \
+    for (k = 1; k <= n; k++) \
+      fact[k] = lgammafn((double) (k + 1)); \
   } while (0)
 
 /* unconditional Monte Carlo and semiparametric discrete tests. */
 void c_mcarlo(int *xx, int nr, int *yy, int nc, int num, int B,
     double *observed, double *pvalue, double alpha, test_e test, double *df) {
 
-double *fact = NULL;
+double *fact = NULL, var = 0;
 int *workspace = NULL;
 int k = 0, enough = (int)ceil(alpha * B) + 1;
 bool constx = TRUE, consty = TRUE;
@@ -30,8 +31,7 @@ counts2d joint = { 0 };
   joint = new_2d_table(nr, nc, TRUE);
   fill_2d_table(xx, yy, &joint, num);
 
-  /* if at least one of the two variables is constant, or if there are no
-   * complete observations, the variables are taken to be independent. */
+  /* constant variables or no complete observations: independence. */
   for (k = 0; k < joint.llx; k++)
     constx = constx && ((joint.ni[k] == 0) || (joint.ni[k] == joint.nobs));
   for (k = 0; k < joint.lly; k++)
@@ -49,9 +49,8 @@ counts2d joint = { 0 };
   /* initialize the random number generator. */
   GetRNGstate();
 
-  /* pick up the observed value of the test statistic, then generate a set of
-     random contingency tables (given row and column totals) and check how many
-     tests are greater than the original one.*/
+  /* compare the observed statistic with those of random contingency tables
+   * with the same marginals. */
   switch(test) {
 
     case MC_MI:
@@ -131,8 +130,9 @@ counts2d joint = { 0 };
 
       }/*FOR*/
 
-      /* standardize to match the parametric test. */
-      *observed /= sqrt(jt_var_kernel(joint));
+      /* standardize to match the parametric test (0 for zero variance). */
+      var = jt_var_kernel(joint);
+      *observed = (var < MACHINE_TOL) ? 0 : *observed / sqrt(var);
 
       break;
 
@@ -143,8 +143,7 @@ counts2d joint = { 0 };
 
   PutRNGstate();
 
-  /* save the p-value (for nonparametric tests) or the degrees of freedon (for
-   * semiparametric tests). */
+  /* save the p-value or (semiparametric) the degrees of freedom. */
   if ((test == SP_MI) || (test == SP_X2))
     *pvalue = pchisq(*observed, *df, FALSE, FALSE);
   else
@@ -163,7 +162,7 @@ void c_cmcarlo(int *xx, int nr, int *yy, int nc, int *zz, int nl, int num,
     int B, double *observed, double *pvalue, double alpha, test_e test,
     double *df) {
 
-double *fact = NULL;
+double *fact = NULL, var = 0;
 int *workspace = NULL;
 int j = 0, k = 0, enough = (int)ceil(alpha * B) + 1;
 bool constx = TRUE, consty = TRUE;
@@ -177,14 +176,15 @@ counts3d joint = { 0 };
   joint = new_3d_table(nr, nc, nl);
   fill_3d_table(xx, yy, zz, &joint, num);
 
-  /* if at least one of the two variables is constant, or if there are no
-   * complete observations, the variables are taken to be independent. */
+  /* constant variables or no complete observations: independence. */
   for (k = 0; k < joint.llz; k++)
     for (j = 0; j < joint.llx; j++)
-      constx = constx && ((joint.ni[k][j] == 0) || (joint.ni[k][j] == joint.nk[k]));
+      constx = constx &&
+        ((joint.ni[k][j] == 0) || (joint.ni[k][j] == joint.nk[k]));
   for (k = 0; k < joint.llz; k++)
     for (j = 0; j < joint.lly; j++)
-      consty = consty && ((joint.nj[k][j] == 0) || (joint.nj[k][j] == joint.nk[k]));
+      consty = consty &&
+        ((joint.nj[k][j] == 0) || (joint.nj[k][j] == joint.nk[k]));
 
   if (constx || consty) {
 
@@ -198,9 +198,8 @@ counts3d joint = { 0 };
   /* initialize the random number generator. */
   GetRNGstate();
 
-  /* pick up the observed value of the test statistic, then generate a set of
-     random contingency tables (given row and column totals) and check how many
-     tests are greater than the original one.*/
+  /* compare the observed statistic with those of random contingency tables
+   * with the same marginals. */
   switch(test) {
 
     case MC_MI:
@@ -280,8 +279,9 @@ counts3d joint = { 0 };
 
       }/*FOR*/
 
-      /* standardize to match the parametric test. */
-      *observed /= sqrt(cjt_var_kernel(joint));
+      /* standardize to match the parametric test (0 for zero variance). */
+      var = cjt_var_kernel(joint);
+      *observed = (var < MACHINE_TOL) ? 0 : *observed / sqrt(var);
 
       break;
 
@@ -292,8 +292,7 @@ counts3d joint = { 0 };
 
   PutRNGstate();
 
-  /* save the p-value (for nonparametric tests) or the degrees of freedon (for
-   * semiparametric tests). */
+  /* save the p-value or (semiparametric) the degrees of freedom. */
   if ((test == SP_MI) || (test == SP_X2))
     *pvalue = pchisq(*observed, *df, FALSE, FALSE);
   else

@@ -16,7 +16,7 @@ largest.cex = function(node, height, width, hfrac = 0.7, wfrac = 0.9) {
   best = optimize(f = function(x) abs(strheight(node, cex = x) - hfrac * height),
            interval = guess * c(0.5, 2), tol = 0.025)$minimum
 
-  # fit horizonally.
+  # fit horizontally.
   best = best * min(wfrac * width / strwidth(node, cex = best), 1)
 
   return(best)

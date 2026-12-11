@@ -3,85 +3,79 @@
 #include "../../include/globals.h"
 #include "../../include/graph.h"
 #include "../../include/learning.h"
-#include "../../math/linear.algebra.h"
+#include "../../math/sparse.amat.h"
+#include "../../minimal/common.h"
 #include "../../minimal/strings.h"
 #include "../../scores/scores.h"
+#include "search.state.h"
 
-SEXP score_cache_fill(SEXP nodes, SEXP data, SEXP network, SEXP score,
-    SEXP extra, SEXP reference, SEXP equivalence, SEXP decomposability,
-    SEXP updated, SEXP amat, SEXP cache, SEXP blmat, SEXP debug) {
+void score_cache_fill(SEXP nodes, SEXP data, SEXP score, SEXP extra,
+    SEXP reference, SEXP equivalence, SEXP decomposability, SEXP updated,
+    SEXP blacklist, SEXP debug) {
 
-int *colsum = NULL, nnodes = length(nodes), lupd = length(updated);
-int *a = NULL, *upd = NULL, *b = NULL;
+int nnodes = length(nodes), lupd = length(updated);
+int *upd = INTEGER(updated), *b = INTEGER(blacklist), nblack = length(blacklist);
 int i = 0, j = 0, k = 0;
-double *cache_value = NULL;
+double *cache_value = NULL, *ref = NULL;
 bool debugging = isTRUE(debug);
-SEXP arc, delta, op, temp;
-
-  /* save a pointer to the adjacency matrix, the blacklist and the
-   * updated nodes. */
-  a = INTEGER(amat);
-  b = INTEGER(blmat);
-  upd = INTEGER(updated);
+bool decomp = isTRUE(decomposability), equiv = isTRUE(equivalence);
+bool *to_update = NULL;
+search_state *st = greedy_search;
+sparse_amat base = { 0 }, cand = { 0 };
+SEXP arc, cur;
 
   /* if there are no nodes to update, return. */
-  if (lupd == 0) return cache;
+  if (lupd == 0)
+    return;
 
-  /* set up row and column total to check for score equivalence;
-   * zero means no parent nodes. */
-  if (isTRUE(equivalence)) {
+  /* build the base parents as a sparse matrix (transposed). */
+  base = sparse_amat_from_coords(st->coords, st->narcs, nodes, TRUE);
 
-    colsum = Calloc1D(nnodes, sizeof(int));
+  /* initialize the candidate networks as a sparse matrix. */
+  cand.rowptr = Calloc1D(nnodes + 1, sizeof(int));
+  cand.colidx = Calloc1D(base.narcs + 1, sizeof(int));
 
-    for (i = 0; i < nnodes; i++)
-      for (j = 0; j < nnodes; j++)
-        colsum[j] += a[CMC(i, j, nnodes)];
+  cache_value = st->cache;
+  ref = REAL(reference);
 
-  }/*THEN*/
+  /* mark the nodes whose cached score deltas must be refreshed. */
+  to_update = Calloc1D(nnodes, sizeof(bool));
+  for (k = 0; k < lupd; k++)
+    to_update[upd[k]] = TRUE;
 
-  /* allocate and initialize the cache. */
-  cache_value = REAL(cache);
-
-  /* allocate a two-slot character vector. */
+  /* the target for the fast path; the arc for the fallback. */
+  PROTECT(cur = allocVector(STRSXP, 1));
   PROTECT(arc = allocVector(STRSXP, 2));
-
-  /* allocate and initialize the fake score delta. */
-  PROTECT(delta = ScalarReal(0));
-
-  /* allocate and initialize the score.delta() operator. */
-  PROTECT(op = mkString("set"));
 
   for (i = 0; i < nnodes; i++) {
 
     for (j = 0; j < nnodes; j++) {
 
-       /* incident nodes must be different from each other. */
-       if (i == j) continue;
-
-       /* if only one or two nodes' caches need updating, skip the rest. */
-       for (k = 0; k < lupd; k++)
-         if (upd[k] == j)
-           goto there;
-
-       continue;
-
-there:
+       /* incident nodes must be different from each other, and only the nodes
+        * that have been updated need their score deltas refreshed. */
+       if ((i == j) || !to_update[j])
+         continue;
 
        /* no need to compute the score delta for blacklisted arcs. */
-       if (b[CMC(i, j, nnodes)] == 1)
+       if (coord_set_member(b, nblack, CMC(i, j, nnodes)))
          continue;
 
        /* use score equivalence if possible to check only one orientation. */
-       if (isTRUE(equivalence)) {
+       if (equiv) {
 
-         /* if the following conditions are met, look up the score delta of
-          * the reverse of the current arc:
+         /* the parent counts come straight from the transposed CSR row lengths.
+          * if the following conditions are met, look up the score delta of the
+          * reverse of the current arc:
           *   1) that score delta has already been computed.
           *   2) both incident nodes have no parent, so the arc is really
           *      score equivalent (no v-structures).
           *   3) the reversed arc has not been blacklisted, as the score delta
           *      is not computed in this case. */
-         if ((i > j) && (colsum[i] + colsum[j] == 0) && (b[CMC(j, i, nnodes)] == 0)) {
+         int npi = base.rowptr[i + 1] - base.rowptr[i];
+         int npj = base.rowptr[j + 1] - base.rowptr[j];
+
+         if ((i > j) && (npi + npj == 0) &&
+             !coord_set_member(b, nblack, CMC(j, i, nnodes))) {
 
            cache_value[CMC(i, j, nnodes)] = cache_value[CMC(j, i, nnodes)];
            continue;
@@ -90,24 +84,35 @@ there:
 
        }/*THEN*/
 
-       /* save the nodes incident on the arc. */
-       SET_STRING_ELT(arc, 0, STRING_ELT(nodes, i));
-       SET_STRING_ELT(arc, 1, STRING_ELT(nodes, j));
+       /* arc i -> j is added if absent (set) or removed if present (drop); in
+        * the transposed matrix i is a parent of j, so look up row j. */
+       bool present = has_arc(base, j, i);
 
-       /* if the arc is not present in the graph it should be added;
-        * otherwise it should be removed. */
-       if (a[CMC(i, j, nnodes)] == 0)
-         SET_STRING_ELT(op, 0, mkChar("set"));
-       else
-         SET_STRING_ELT(op, 0, mkChar("drop"));
+       if (decomp) {
 
-       /* checkpoint allocated memory. */
-       /* evaluate the call to score.delta() for the arc. */
-       PROTECT(temp = score_delta(arc, network, data, score, delta, reference,
-         op, extra, decomposability));
+         /* decomposable delta using sparse matrices. */
+         double newval = 0;
 
-       cache_value[CMC(i, j, nnodes)] = NUM(VECTOR_ELT(temp, 1));
-       UNPROTECT(1);
+         SET_STRING_ELT(cur, 0, STRING_ELT(nodes, j));
+         sparse_amat_candidate(base, &cand, j, i, !present);
+         c_per_node_score(cand, data, score, cur, extra, FALSE, &newval);
+         cache_value[CMC(i, j, nnodes)] =
+           robust_score_difference(ref[j], 0, newval, 0);
+         test_counter++;
+
+       }/*THEN*/
+       else {
+
+         /* non-decomposable delta using SEXPs. */
+         double newval[2];
+
+         SET_STRING_ELT(arc, 0, STRING_ELT(nodes, i));
+         SET_STRING_ELT(arc, 1, STRING_ELT(nodes, j));
+         cache_value[CMC(i, j, nnodes)] =
+           score_delta_cs_core(arc, i, j, base, data, score, reference,
+                               present ? "drop" : "set", extra, newval);
+
+       }/*ELSE*/
 
        if (debugging)
          Rprintf("* caching score delta for arc %s -> %s (%lf).\n",
@@ -118,251 +123,17 @@ there:
 
   }/*FOR*/
 
-  UNPROTECT(3);
+  UNPROTECT(2);
 
-  if (isTRUE(equivalence))
-    Free1D(colsum);
-
-  return cache;
+  Free1D(to_update);
+  Free1D(cand.rowptr);
+  Free1D(cand.colidx);
+  FreeSparseAMAT(base);
 
 }/*SCORE_CACHE_FILL*/
 
-/* a single step of the optimized hill climbing (one arc addition/removal/reversal). */
-SEXP hc_opt_step(SEXP amat, SEXP nodes, SEXP added, SEXP cache, SEXP reference,
-    SEXP wlmat, SEXP blmat, SEXP nparents, SEXP maxp, SEXP debug) {
-
-int nnodes = length(nodes), i = 0, j = 0;
-int *am = NULL, *ad = NULL, *w = NULL, *b = NULL;
-int counter = 0, update = 1, from = 0, to = 0, *path = NULL, *scratch = NULL;
-double *cache_value = NULL, temp = 0, max = 0, tol = MACHINE_TOL;
-double *mp = REAL(maxp), *np = REAL(nparents);
-bool debugging = isTRUE(debug);
-SEXP bestop;
-
-  /* allocate and initialize the return value (use FALSE as a canary value). */
-  PROTECT(bestop = allocVector(VECSXP, 3));
-  setAttrib(bestop, R_NamesSymbol, mkStringVec(3, "op", "from", "to"));
-
-  /* allocate and initialize a dummy FALSE object. */
-  SET_VECTOR_ELT(bestop, 0, ScalarLogical(FALSE));
-
-  /* allocate buffers for c_has_path(). */
-  path = Calloc1D(nnodes, sizeof(int));
-  scratch = Calloc1D(nnodes, sizeof(int));
-
-  /* save pointers to the numeric/integer matrices. */
-  cache_value = REAL(cache);
-  ad = INTEGER(added);
-  am = INTEGER(amat);
-  w = INTEGER(wlmat);
-  b = INTEGER(blmat);
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0; i < nnodes * nnodes; i++)
-       counter += ad[i];
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to add one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  for (i = 0; i < nnodes; i++) {
-
-    for (j = 0; j < nnodes; j++) {
-
-      /* nothing to see, move along. */
-      if (ad[CMC(i, j, nnodes)] == 0)
-        continue;
-
-      /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, nnodes)];
-
-      if (debugging) {
-
-        Rprintf("  > trying to add %s -> %s.\n", NODE(i), NODE(j));
-        Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
-
-      }/*THEN*/
-
-      /* this score delta is the best one at the moment, so add the arc if it
-       * does not introduce cycles in the graph. */
-      if (temp - max > tol) {
-
-        if (c_has_path(j, i, am, nnodes, nodes, FALSE, FALSE, path, scratch,
-              FALSE)) {
-
-          if (debugging)
-            Rprintf("    > not adding, introduces cycles in the graph.\n");
-
-          continue;
-
-        }/*THEN*/
-
-        if (debugging)
-          Rprintf("    @ adding %s -> %s.\n", NODE(i), NODE(j));
-
-        /* update the return value. */
-        bestop_update(bestop, "set", NODE(i), NODE(j));
-        /* store the node indices to update the reference scores. */
-        from = i;
-        to = j;
-
-        /* update the threshold score delta. */
-        max = temp;
-
-      }/*THEN*/
-
-    }/*FOR*/
-
-  }/*FOR*/
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0, counter = 0; i < nnodes * nnodes; i++)
-       counter += am[i] * (1 - w[i]);
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to remove one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  for (i = 0; i < nnodes; i++) {
-
-    for (j = 0; j < nnodes; j++) {
-
-      /* nothing to see, move along. */
-      if (am[CMC(i, j, nnodes)] == 0)
-        continue;
-
-      /* whitelisted arcs are not to be removed, ever. */
-      if (w[CMC(i, j, nnodes)] == 1)
-        continue;
-
-      /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, nnodes)];
-
-      if (debugging) {
-
-        Rprintf("  > trying to remove %s -> %s.\n", NODE(i), NODE(j));
-        Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
-
-      }/*THEN*/
-
-      if (temp - max > tol) {
-
-        if (debugging)
-          Rprintf("    @ removing %s -> %s.\n", NODE(i), NODE(j));
-
-        /* update the return value. */
-        bestop_update(bestop, "drop", NODE(i), NODE(j));
-        /* store the node indices to update the reference scores. */
-        from = i;
-        to = j;
-
-        /* update the threshold score delta. */
-        max = temp;
-
-      }/*THEN*/
-
-    }/*FOR*/
-
-  }/*FOR*/
-
-  if (debugging) {
-
-     /* count how may arcs are to be tested. */
-     for (i = 0, counter = 0; i < nnodes; i++)
-       for (j = 0; j < nnodes; j++)
-         counter += am[CMC(i, j, nnodes)] * (1 - b[CMC(j, i, nnodes)]);
-
-     Rprintf("----------------------------------------------------------------\n");
-     Rprintf("* trying to reverse one of %d arcs.\n", counter);
-
-  }/*THEN*/
-
-  for (i = 0; i < nnodes; i++) {
-
-    for (j = 0; j < nnodes; j++) {
-
-      /* nothing to see, move along. */
-      if (am[CMC(i, j, nnodes)] == 0)
-        continue;
-
-      /* don't reverse an arc if the one in the opposite direction is
-       * blacklisted, ever. */
-      if (b[CMC(j, i, nnodes)] == 1)
-        continue;
-
-      /* do not reverse an arc if that means violating the limit on the
-       * maximum number of parents. */
-      if (np[i] >= *mp)
-        continue;
-
-      /* retrieve the score delta from the cache. */
-      temp = cache_value[CMC(i, j, nnodes)] + cache_value[CMC(j, i, nnodes)];
-      /* nuke small values and negative zeroes. */
-      if (fabs(temp) < tol) temp = 0;
-
-      if (debugging) {
-
-        Rprintf("  > trying to reverse %s -> %s.\n", NODE(i), NODE(j));
-        Rprintf("    > delta between scores for nodes %s %s is %lf.\n",
-          NODE(i), NODE(j), temp);
-
-      }/*THEN*/
-
-      if (temp - max > tol) {
-
-        if (c_has_path(i, j, am, nnodes, nodes, FALSE, TRUE, path, scratch,
-              FALSE)) {
-
-          if (debugging)
-            Rprintf("    > not reversing, introduces cycles in the graph.\n");
-
-          continue;
-
-        }/*THEN*/
-
-        if (debugging)
-          Rprintf("    @ reversing %s -> %s.\n", NODE(i), NODE(j));
-
-        /* update the return value. */
-        bestop_update(bestop, "reverse", NODE(i), NODE(j));
-        /* store the node indices to update the reference scores. */
-        from = i;
-        to = j;
-        /* both nodes' reference scores must be updated. */
-        update = 2;
-
-        /* update the threshold score delta. */
-        max = temp;
-
-      }/*THEN*/
-
-    }/*FOR*/
-
-  }/*FOR*/
-
-  /* update the reference scores. */
-  REAL(reference)[to] += cache_value[CMC(from, to, nnodes)];
-  if (update == 2)
-    REAL(reference)[from] += cache_value[CMC(to, from, nnodes)];
-
-  Free1D(path);
-  Free1D(scratch);
-
-  UNPROTECT(1);
-
-  return bestop;
-
-}/*HC_OPT_STEP*/
-
-void bestop_update(SEXP bestop, char *op, const char *from, const char *to) {
+void bestop_update(SEXP bestop, const char *op, const char *from,
+    const char *to) {
 
   SET_VECTOR_ELT(bestop, 0, mkString(op));
   SET_VECTOR_ELT(bestop, 1, mkString(from));
@@ -371,120 +142,92 @@ void bestop_update(SEXP bestop, char *op, const char *from, const char *to) {
 }/*BESTOP_UPDATE*/
 
 SEXP hc_to_be_added(SEXP arcs, SEXP blacklist, SEXP whitelist, SEXP nparents,
-    SEXP maxp, SEXP nodes, SEXP convert) {
+    SEXP maxp, SEXP nodes) {
 
-int i = 0, j = 0, narcs = 0, dims = length(nodes);
-int *a = NULL, *coords = NULL;
-double *mp = REAL(maxp), *np = NULL;
-short int referenced = 0;
-SEXP try, result = R_NilValue, result2;
+int i = 0, j = 0, k = 0, p = 0, nnodes = length(nodes), count = 0;
+int nbl = 0, nwl = 0;
+int *bl = NULL, *wl = NULL, *cand = NULL, *npars = NULL;
+double *mp = REAL(maxp);
+sparse_amat sam = { 0 }, listsam = { 0 };
+SEXP result;
 
-  /* transform the arc set into an adjacency matrix, if it's not one already. */
-  if (isInteger(arcs)) {
+  /* the current network as a sparse matrix. */
+  sam = sparse_amat_from_arcs(arcs, nodes, FALSE);
 
-    if ((referenced = MAYBE_REFERENCED(arcs)))
-      PROTECT(result = duplicate(arcs));
+  /* the blacklist and the whitelist as sorted arc-coordinate sets. */
+  if (!isNull(blacklist)) {
+
+    listsam = sparse_amat_from_arcs(blacklist, nodes, FALSE);
+    nbl = listsam.narcs;
+    if (nbl > 0) {
+
+      bl = Calloc1D(nbl, sizeof(int));
+      sparse_amat_coords(listsam, bl);
+
+    }/*THEN*/
+
+    FreeSparseAMAT(listsam);
 
   }/*THEN*/
-  else {
 
-    PROTECT(result = arcs2amat(arcs, nodes));
+  if (!isNull(whitelist)) {
 
-  }/*ELSE*/
+    listsam = sparse_amat_from_arcs(whitelist, nodes, FALSE);
+    nwl = listsam.narcs;
+    if (nwl > 0) {
 
-  /* dereference the adjacency matrix once and for all. */
-  a = INTEGER(result);
+      wl = Calloc1D(nwl, sizeof(int));
+      sparse_amat_coords(listsam, wl);
 
-  /* compute the number the parents of each node, unless provided. */
+    }/*THEN*/
+
+    FreeSparseAMAT(listsam);
+
+  }/*THEN*/
+
+  /* the parent count of each node. */
   if (nparents == R_NilValue) {
 
-    np = Calloc1D(dims, sizeof(double));
-    for (i = 0; i < dims; i++)
-      for (j = 0; j < dims; j++)
-        np[j] = a[CMC(i, j, dims)];
+    npars = Calloc1D(nnodes, sizeof(int));
+    for (i = 0; i < nnodes; i++)
+      for (p = sam.rowptr[i]; p < sam.rowptr[i + 1]; p++)
+        npars[sam.colidx[p]]++;
 
   }/*THEN*/
   else {
 
-    np = REAL(nparents);
+    npars = INTEGER(nparents);
 
   }/*ELSE*/
 
-  /* flip all the nondiagonal cells. */
-  for (j = 0; j < dims; j++) {
+  /* collect the arcs to add along with the whitelisted ones. */
+  cand = Calloc1D((size_t) nnodes * (nnodes - 1), sizeof(int));
+  for (i = 0; i < nnodes; i++)
+    for (j = 0; j < nnodes; j++)
+      if (is_addable(sam, i, j, npars, mp, bl, nbl, nnodes) ||
+          ((i != j) && coord_set_member(wl, nwl, CMC(i, j, nnodes))))
+        cand[count++] = CMC(i, j, nnodes);
 
-    for (i = 0; i < dims; i++) {
+  /* build the from/to arc set. */
+  PROTECT(result = allocMatrix(STRSXP, count, 2));
+  setDimNames(result, R_NilValue, mkStringVec(2, "from", "to"));
+  for (k = 0; k < count; k++) {
 
-      /* diagonal elements are always equal to zero, skip them. */
-      if (i == j)
-        continue;
-
-      a[CMC(i, j, dims)] = 1 - a[CMC(i, j, dims)];
-
-    }/*FOR*/
+    SET_STRING_ELT(result, k, STRING_ELT(nodes, cand[k] % nnodes));
+    SET_STRING_ELT(result, k + count, STRING_ELT(nodes, cand[k] / nnodes));
 
   }/*FOR*/
 
-  /* if an arc is present in the graph in one direction, you cannot add it in
-   * the other direction (it would be a reversal); flip both in the adjacency
-   * matrix. */
-  for (j = 0; j < dims; j++)
-    for (i = j + 1; i < dims; i++)
-      a[CMC(j, i, dims)] = a[CMC(i, j, dims)] = a[CMC(i, j, dims)] * a[CMC(j, i, dims)];
-
-  /* if a node has already reached its maximum number parents, do not add
-   * more arcs pointing to that node. */
-  for (j = 0; j < dims; j++)
-    if (np[j] >= *mp)
-      memset(a + j * dims, '\0', dims * sizeof(int));
-
-#define FLIP_FROM_LIST(list, value) \
-  do { \
-  if (!isNull(list)) { \
-    if (!isInteger(list)) { \
-      PROTECT(try = match(nodes, list, 0)); \
-      coords = INTEGER(try); \
-      narcs = length(try)/2; \
-      for (i = 0; i < narcs; i++) \
-        a[CMC(coords[i] - 1, coords[i + narcs] - 1, dims)] = value; \
-      UNPROTECT(1); \
-    }/*THEN*/ \
-    else { \
-      coords = INTEGER(list); \
-      for (i = 0; i < dims * dims; i ++) \
-        if (coords[i] == 1) \
-          a[i] = value; \
-    }/*ELSE*/ \
-  }/*THEN*/ \
-  } while (0)
-
-  /* now the blacklist gets involved. */
-  FLIP_FROM_LIST(blacklist, 0);
-  /* and, last but not least, the whitelist gets involved. */
-  FLIP_FROM_LIST(whitelist, 1);
-
   if (nparents == R_NilValue)
-    Free1D(np);
+    Free1D(npars);
+  Free1D(bl);
+  Free1D(wl);
+  Free1D(cand);
+  FreeSparseAMAT(sam);
 
-  /* return either the adjacency matrix or the arc set. */
-  if (isTRUE(convert)) {
+  UNPROTECT(1);
 
-    PROTECT(result2 = amat2arcs(result, nodes));
-
-    if (referenced || !isInteger(arcs))
-      UNPROTECT(2);
-    else
-      UNPROTECT(1);
-    return result2;
-
-  }/*THEN*/
-  else {
-
-    if (referenced || !isInteger(arcs))
-      UNPROTECT(1);
-    return result;
-
-  }/*ELSE*/
+  return result;
 
 }/*HC_TO_BE_ADDED*/
 

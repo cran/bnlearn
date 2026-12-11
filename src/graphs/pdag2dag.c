@@ -1,12 +1,10 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
 #include "../include/graph.h"
-#include "../math/linear.algebra.h"
 #include "../minimal/common.h"
 #include "../minimal/strings.h"
 
-/* return the complete orientation of a graph (the nodes argument gives
-  * the node ordering). */
+/* orient all the arcs of a graph following the node ordering. */
 SEXP pdag2dag(SEXP arcs, SEXP nodes) {
 
 int i = 0, j = 0, n = length(nodes);
@@ -17,14 +15,11 @@ SEXP amat, res;
   PROTECT(amat = arcs2amat(arcs, nodes));
   a = INTEGER(amat);
 
-  /* scan the adjacency matrix. */
   for (i = 0; i < n; i++) {
 
     for (j = i + 1; j < n; j++) {
 
-      /* if an arc is undirected, kill the orientation that violates the
-       * specified node ordering (the one which is located in the lower
-       * half of the matrix). */
+      /* drop the orientations that violate the node ordering. */
       if ((a[CMC(i, j, n)] == 1) && (a[CMC(j, i, n)] == 1))
         a[CMC(j, i, n)] = 0;
 
@@ -32,7 +27,6 @@ SEXP amat, res;
 
   }/*FOR*/
 
-  /* build the return value. */
   PROTECT(res = amat2arcs(amat, nodes));
 
   UNPROTECT(2);
@@ -62,15 +56,14 @@ SEXP node_data, current, nodes, result, temp;
   /* first pass: count neighbours, parents and resulting arcs. */
   for (i = 0; i < nnodes; i++) {
 
-    /* get the number of neighbours.  */
+    /* get the number of neighbours. */
     current = VECTOR_ELT(node_data, i);
     nnbr[i] = length(getListElement(current, "nbr"));
 
     /* update the number of arcs to be returned. */
     if (moralize) {
 
-      /* get also the number of parents, needed to account for the arcs added
-       * for their moralization. */
+      /* count the parents as well, for the arcs added by moralization. */
       nparents[i] = length(getListElement(current, "parents"));
       narcs += nnbr[i] + nparents[i] * (nparents[i] - 1);
 
@@ -81,19 +74,19 @@ SEXP node_data, current, nodes, result, temp;
 
     }/*ELSE*/
 
-    if (debugging)  {
+    if (debugging) {
 
       if (moralize) {
 
         Rprintf("* scanning node %s, found %d neighbours and %d parents.\n",
-          NODE(i), nnbr[i], nparents[i]);
+          LABEL(nodes, i), nnbr[i], nparents[i]);
         Rprintf("  > adding %d arcs, for a total of %d.\n",
           nnbr[i] + nparents[i] * (nparents[i] - 1), narcs);
 
       }/*THEN*/
       else {
 
-        Rprintf("* scanning node %s, found %d neighbours.\n", NODE(i), nnbr[i]);
+        Rprintf("* scanning node %s, found %d neighbours.\n", LABEL(nodes, i), nnbr[i]);
         Rprintf("  > adding %d arcs, for a total of %d.\n", nnbr[i], narcs);
 
       }/*ELSE*/
@@ -102,17 +95,14 @@ SEXP node_data, current, nodes, result, temp;
 
   }/*FOR*/
 
-  /* allocate the return value. */
+  /* allocate the return value and set the column names. */
   PROTECT(result = allocMatrix(STRSXP, narcs, 2));
-  /* allocate and set the column names. */
   setDimNames(result, R_NilValue, mkStringVec(2, "from", "to"));
 
   /* second pass: fill the return value. */
   for (i = 0; i < nnodes; i++) {
 
-    /* get to the current node. */
     current = VECTOR_ELT(node_data, i);
-    /* get the neighbours. */
     temp = getListElement(current, "nbr");
 
     for (j = 0; j < nnbr[i]; j++) {
@@ -127,12 +117,11 @@ SEXP node_data, current, nodes, result, temp;
     if (!moralize)
       continue;
 
-    /* get the parents. */
     temp = getListElement(current, "parents");
 
     for (j = 0; j < nparents[i]; j++) {
 
-      for (k = j+1; k < nparents[i]; k++) {
+      for (k = j + 1; k < nparents[i]; k++) {
 
         SET_STRING_ELT(result, CMC(row, 0, narcs), STRING_ELT(temp, k));
         SET_STRING_ELT(result, CMC(row, 1, narcs), STRING_ELT(temp, j));
@@ -151,10 +140,8 @@ SEXP node_data, current, nodes, result, temp;
 
   if (moralize) {
 
-    /* be really sure not to return duplicate arcs in moral graphs when
-     * shielded parents are present (the "shielding" nodes are counted
-     * twice). */
-    result = c_unique_arcs(result, nodes, FALSE);
+    /* avoid duplicate arcs in moral graphs with shielded parents. */
+    result = c_unique_arcs(result, nodes);
 
     Free1D(nparents);
 

@@ -36,7 +36,7 @@ discretize = function(data, method, breaks = 3, ordered = FALSE, ...,
   else if (length(ordered) != ncol(data))
     stop("the 'ordered' vector must have an element for each variable in the data.")
   if (!is.logical.vector(ordered))
-    stop("the elements of the 'ordered' vector be logical values.")
+    stop("the elements of the 'ordered' vector must be logical values.")
 
   # check the data.
   if (method == "hartemink") {
@@ -61,9 +61,10 @@ discretize = function(data, method, breaks = 3, ordered = FALSE, ...,
 dedup = function(data, method, threshold, debug = FALSE) {
 
   # check the data (only continuous data are supported).
-  data = check.data(data, allow.missing = TRUE)
+  data = check.data(data, allow.missing = TRUE,
+           allowed.types = continuous.data.types)
   # check the deduplication method.
-  method = check.deduplication.method(method, data)
+  method = check.deduplication.method(method)
   # check the correlation threshold.
   threshold = check.deduplication.threshold(method, threshold)
 

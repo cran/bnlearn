@@ -63,18 +63,19 @@ check.bn.strength = function(strength, nodes, valid = available.strength.methods
     stop(sprintf("%s must be an object of class 'bn.strength'.",
            deparse(substitute(strength))))
   # check the object structure.
-  if (ncol(strength) %!in% 3:4)
+  if (ncol(strength) %notin% 3:4)
     stop("objects of class 'bn.strength' must have 3 or 4 columns.")
   if (!identical(names(strength), c("from", "to", "strength")) &&
       !identical(names(strength), c("from", "to", "strength", "direction")))
     stop("objects of class 'bn.strength' must be data frames with column names ",
          "'from', 'to', 'strength' and (optionally) 'direction'.")
-  if (any(c("method", "threshold", "nodes") %!in% names(attributes(strength))))
+  if (any(c("method", "threshold", "nodes") %notin%
+          names(attributes(strength))))
     stop("objects of class 'bn.strength' must have 'method', 'threshold' and 'nodes' attributes.")
   # check the estimation method.
-  if (attr(strength, "method") %!in% valid)
+  if (attr(strength, "method") %notin% valid)
     check.label(attr(strength, "method"), choices = valid,
-      argname = "strength estimation methods")
+      argname = "strength estimation method")
 
 }#CHECK.BN.STRENGTH
 
@@ -132,7 +133,7 @@ check.threshold = function(threshold, network, strength) {
   else if (method == "score"){
 
     if (!is.real.number(threshold) && !any(is.infinite(threshold)))
-      stop("the threshold must be numeric value.")
+      stop("the threshold must be a numeric value.")
 
   }#THEN
 

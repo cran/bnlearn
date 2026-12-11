@@ -63,24 +63,58 @@ check.largest.sx.set = function(max.sx, data) {
 
 }#CHECK.LARGEST.SX.SET
 
-# check the threshold on the maximum number of parents.
-check.maxp = function(maxp, nnodes) {
+# check the threshold on the maximum number of parents (one per node).
+check.maxp = function(maxp, nodes) {
 
-  if (missing(maxp) || is.null(maxp)) {
+  nnodes = length(nodes)
 
+  # the default is no limit on the number of parents.
+  if (missing(maxp) || is.null(maxp))
     maxp = Inf
 
-  }#THEN
-  else if (!isTRUE(all.equal(maxp, Inf))) {
+  if (is.null(names(maxp))) {
 
-    if (!is.positive.integer(maxp))
-      stop("maxp must be a positive integer number.")
-    if (maxp >= nnodes)
-      warning("maximum number of parents should be lower than the number of nodes, the limit will be ignored.")
+    # a single (unnamed) value applies to all the nodes.
+    if (length(maxp) == 1) {
+
+      maxp = structure(rep(maxp, nnodes), names = nodes)
+
+    }#THEN
+    else {
+
+      # an unnamed vector is assumed to be in the same order as the nodes.
+      if (length(maxp) != nnodes)
+        stop("maxp must have one element for each node.")
+      names(maxp) = nodes
+
+    }#ELSE
+
+  }#THEN
+  else {
+
+    # a named vector must have one element for each node.
+    if (!setequal(names(maxp), nodes))
+      stop("maxp must have one element for each node.")
+    maxp = maxp[nodes]
 
   }#ELSE
 
-  return(as.numeric(maxp))
+  # each element must be a positive integer or Inf (that is, no limit).
+  if (!is.numeric(maxp) || anyNA(maxp))
+    stop("maxp must be a vector of positive integer numbers.")
+  finite = is.finite(maxp)
+  if (any(maxp[finite] < 1) || any(maxp[finite] %/% 1 != maxp[finite]) ||
+      any(maxp[!finite] != Inf))
+    stop("maxp must be a vector of positive integer numbers.")
+
+  # a limit as large as the number of nodes can never be reached.
+  if (any(maxp[finite] >= nnodes))
+    warning("at least one maximum number of parents is not lower than the number of nodes, the limit will be ignored.")
+
+  # make sure the values are stored as doubles, preserving the names.
+  storage.mode(maxp) = "double"
+
+  return(maxp)
 
 }#CHECK.MAXP
 
@@ -88,13 +122,14 @@ check.maxp = function(maxp, nnodes) {
 check.restart = function(restart) {
 
   # set the default value if not specified.
-  if (missing(restart) || is.null(restart) || (restart == 0))
-      return(0)
+  if (missing(restart) || is.null(restart))
+    return(0)
 
-  if (!is.positive.integer(restart))
-    stop("the number of random restarts must be a non-negative numeric value.")
-  else
-    return(restart)
+  # the number of random restarts must be a non-negative integer.
+  if (!is.non.negative.integer(restart))
+    stop("the number of random restarts must be a non-negative integer number.")
+
+  return(restart)
 
 }#CHECK.RESTART
 
@@ -105,7 +140,7 @@ check.perturb = function(perturb) {
       return(1)
 
   if (!is.positive.integer(perturb))
-    stop("the number of changes at each random restart must be a non-negative numeric value.")
+    stop("the number of changes at each random restart must be a positive integer number.")
   else
     return(perturb)
 
@@ -148,13 +183,10 @@ check.max.tabu = function(max, tabu) {
   if (missing(max) || is.null(max))
     return(tabu)
 
-  # check the number of iterations the algorithm can perform without
-  # improving the best network score.
+  # check the max number of iterations without improving the best network score.
   if (!is.positive.integer(max))
     stop("the maximum number of iterations without any score improvement must be a positive integer number.")
-  # the tabu list should be longer than that, otherwise the search can do a
-  # U-turn and return to the local maximum it left before (thus creating an
-  # endless loop).
+  # the tabu list should be longer than that.
   if (max > tabu)
     stop("the maximum number of iterations without any score improvement must not be greater than the length of the tabu list.")
 
@@ -168,6 +200,7 @@ check.learning.algorithm.args = function(args, algorithm, bn) {
   # convert args into a list, if it's not one already.
   if (!is.list(args))
       args = as.list(args)
+  args = check.args.list(args, argname = "algorithm.args")
 
   # if a reference bn is available, inherit the values of as many arguments as
   # possible.
@@ -176,19 +209,18 @@ check.learning.algorithm.args = function(args, algorithm, bn) {
     # use the same score/conditional independence test.
     if (algorithm %in% constraint.based.algorithms) {
 
-      # it's essential to check it's actually an independence test,
-      # it could be a score function or NA.
-      if ("test" %!in% names(args))
+      # check it's actually an independence test.
+      if ("test" %notin% names(args))
         if (bn$learning$test %in% available.tests)
           args[["test"]] = bn$learning$test
 
       # pass along all the learning arguments in bn$learning$args.
       if (length(bn$learning$args) > 0) {
 
-        if ("alpha" %!in% names(args))
+        if ("alpha" %notin% names(args))
           args[["alpha"]] = bn$learning$args$alpha
 
-        if ("test" %in% names(args) && ("B" %!in% names(args)))
+        if ("test" %in% names(args) && ("B" %notin% names(args)))
           if (args[["test"]] %in% resampling.tests)
             args[["B"]] = bn$learning$args$B
 
@@ -197,12 +229,12 @@ check.learning.algorithm.args = function(args, algorithm, bn) {
     }#THEN
     else if (algorithm %in% score.based.algorithms) {
 
-      if ("score" %!in% names(args))
+      if ("score" %notin% names(args))
         if (bn$learning$test %in% available.scores)
           args[["score"]] = bn$learning$test
 
       # set the appropriate value for the optimization flag.
-      if ("optimized" %!in% names(args))
+      if ("optimized" %notin% names(args))
         args[["optimized"]] = bn$learning$optimized
 
       # pass along the relevant arguments in bn$learning$args if the score
@@ -210,7 +242,7 @@ check.learning.algorithm.args = function(args, algorithm, bn) {
       # name but different meanings).
       if (("score" %in% names(args)) && (args[["score"]] == bn$learning$test))
         for (arg in names(bn$learning$args))
-          if ((arg %!in% names(args)) && (arg %in% (score.extra.args[[args$score]])))
+          if ((arg %notin% names(args)) && (arg %in% (score.extra.args[[args$score]])))
             args[[arg]] = bn$learning$args[[arg]]
 
     }#THEN
@@ -235,4 +267,43 @@ check.learning.algorithm.args = function(args, algorithm, bn) {
   return(args)
 
 }#CHECK.LEARNING.ALGORITHM.ARGS
+
+# check the arguments of the restrict phase of hybrid algorithms.
+check.restrict.args = function(restrict.args, restrict, data) {
+
+  if (restrict %in% constraint.based.algorithms) {
+
+    # check the test label...
+    test = check.test(restrict.args[["test"]], data = data)
+    restrict.args[["test"]] = test
+
+    # and then the optional arguments.
+    test.args = intersect(test.extra.args[[test]], names(restrict.args))
+
+    if (length(test.args) > 0) {
+
+      restrict.args[["extra.args"]] = restrict.args[test.args]
+      restrict.args[test.args] = NULL
+
+    }#THEN
+
+    # remove unknown arguments, preserve critical ones.
+    critical.arguments =
+      c("data", "algorithm", "whitelist", "blacklist", "debug", "undirected")
+    valid.arguments = setdiff(names(formals(bnlearn)), critical.arguments)
+    unused = setdiff(names(restrict.args), valid.arguments)
+    check.unused.args(unused, character(0))
+    restrict.args = restrict.args[setdiff(names(restrict.args), unused)]
+
+  }#THEN
+  else if (restrict %in% mim.based.algorithms) {
+
+    # warn about and remove unused arguments.
+    restrict.args = check.unused.args(restrict.args, "mi")
+
+  }#THEN
+
+  return(restrict.args)
+
+}#CHECK.RESTRICT.ARGS
 

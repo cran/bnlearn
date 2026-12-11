@@ -42,6 +42,11 @@ check.graph.generation.args = function(method, nodes, extra.args) {
         extra.args[["max.out.degree"]] > extra.args[["max.degree"]])
       stop("the maximum out-degree must be lesser or equal to the maximum degree.")
 
+    # connected graphs with three or more nodes need a node of degree 2.
+    if ((method == "ic-dag") && (length(nodes) > 2) &&
+        (extra.args[["max.degree"]] < 2))
+      stop("no connected graph with more than two nodes has maximum degree 1.")
+
   }#THEN
 
   # warn about and remove unused arguments.
@@ -78,7 +83,7 @@ check.thinning = function(every) {
 
   if (!is.null(every)) {
 
-    if (!is.positive(every))
+    if (!is.positive.integer(every))
       stop("'every' must be a positive integer number.")
 
   }#THEN
@@ -98,7 +103,7 @@ check.burn.in = function(burn.in, default) {
 
   if (!is.null(burn.in)) {
 
-    if (!is.positive(burn.in))
+    if (!is.positive.integer(burn.in))
       stop("the burn in length must be a positive integer number.")
 
   }#THEN

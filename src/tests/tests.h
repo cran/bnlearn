@@ -30,27 +30,31 @@ typedef enum {
   MC_MI_G   = 71, /* Gaussian mutual information test (permutation). */
   MC_ZF     = 72, /* Fisher's Z test (permutation). */
   SMC_COR   = 80, /* linear correlation (sequential permutation). */
-  SMC_MI_G  = 81, /* Gaussian mutual information test (sequential permutation). */
+  SMC_MI_G  = 81, /* Gaussian mutual information (sequential permutation). */
   SMC_ZF    = 82, /* Fisher's Z test (sequential permutation). */
   CUSTOM_T  = 99, /* user-provided test function. */
 } test_e;
 
 /* from enums.c */
 test_e test_to_enum(const char *label);
-#define IS_DISCRETE_ASYMPTOTIC_TEST(t) (((t >= MI) && (t < COR)) || t == MI_SH)
-#define IS_DISCRETE_PERMUTATION_TEST(t) ((t >= MC_MI) && (t < MC_COR))
-#define IS_CONTINUOUS_PERMUTATION_TEST(t) ((t >= MC_COR) && (t < CUSTOM_T))
-#define IS_SMC(t) (((t >= SMC_MI) && (t < MC_COR)) || ((t >= SMC_COR) && (t < CUSTOM_T)))
+#define IS_DISCRETE_ASYMPTOTIC_TEST(t) \
+  ((((t) >= MI) && ((t) < COR)) || ((t) == MI_SH))
+#define IS_DISCRETE_PERMUTATION_TEST(t) (((t) >= MC_MI) && ((t) < MC_COR))
+#define IS_CONTINUOUS_PERMUTATION_TEST(t) (((t) >= MC_COR) && ((t) < CUSTOM_T))
+#define IS_SMC(t) \
+  ((((t) >= SMC_MI) && ((t) < MC_COR)) || \
+   (((t) >= SMC_COR) && ((t) < CUSTOM_T)))
 #define IS_TWO_SIDED(t) \
-  ((t == JT) || (t == COR) || (t == ZF) || (t == MC_JT) || (t == SMC_JT) || \
-   (t == MC_COR) || (t == MC_ZF) || (t == SMC_COR) || (t == SMC_ZF))
+  (((t) == JT) || ((t) == COR) || ((t) == ZF) || ((t) == MC_JT) || \
+   ((t) == SMC_JT) || ((t) == MC_COR) || ((t) == MC_ZF) || \
+   ((t) == SMC_COR) || ((t) == SMC_ZF))
 
 #define SEQUENTIAL_COUNTER_CHECK(counter) \
   { \
     (counter)++; \
     if ((counter) >= enough) { \
-	  (counter) = B; \
-	  break; \
+      (counter) = B; \
+      break; \
     } \
   }
 
@@ -58,15 +62,19 @@ test_e test_to_enum(const char *label);
 SEXP c_create_htest(double stat, SEXP test, double pvalue, double df,
     SEXP extra_args);
 
-/* from indep.test.c */
-SEXP indep_test(SEXP x, SEXP y, SEXP sx, SEXP data, SEXP test, SEXP B,
-    SEXP alpha, SEXP learning, SEXP complete);
+/* from debug.c */
+void debug_test_outcome(const char *x, const char *y, const char **cond,
+    int ncond, double pvalue, double alpha);
 
-/* conditional independence tests. */
+/* from indep.test.c */
+SEXP indep_test(SEXP x, SEXP y, SEXP sx, SEXP data, SEXP test, SEXP alpha,
+    SEXP extra_args, SEXP learning, SEXP debug);
+
+/* from rinterface/utest.c and rinterface/ctest.c */
 SEXP utest(SEXP x, SEXP y, SEXP data, SEXP test, SEXP alpha, SEXP extra_args,
-    SEXP learning, SEXP complete);
+    SEXP learning, SEXP debug);
 SEXP ctest(SEXP x, SEXP y, SEXP sx, SEXP data, SEXP test, SEXP alpha,
-    SEXP extra_args, SEXP learning, SEXP complete);
+    SEXP extra_args, SEXP learning, SEXP debug);
 
 /* from discrete.tests.c */
 double c_chisqtest(int *xx, int llx, int *yy, int lly, int num, double *df,
@@ -85,18 +93,17 @@ double cor_zf_trans(double cor, double df);
 double cor_mi_trans(double cor);
 
 /* from cg.mutual.information.c */
-double c_micg(double *yy, double ym, double ysd, int *xx, int llx, int num,
-    double *df);
+double c_micg(double *yy, int *xx, int llx, int num, double *df,
+    int *ncomplete, bool missing);
 double c_cmicg(double *yy, double **xx, int nx, int **zz, int nz, int *z0,
     int nz0, int *nlvls, int num, double *df);
 double c_cmicg_unroll(int *xx, int llx, int *yy, int lly, int *zz, int llz,
     double **gp, int ngp, double *df, int num);
-double c_micg_with_missing(double *yy, int *xx, int llx, int num, double *df,
-    int *ncomplete);
 
-/* from df.adjust.c */
+/* from {discrete,gaussian}/df.adjust.c */
 double discrete_df(test_e test, int *ni, int llx, int *nj, int lly);
-double discrete_cdf(test_e test, int **ni, int llx, int **nj, int lly, int llz);
+double discrete_cdf(test_e test, int **ni, int llx, int **nj, int lly,
+    int llz);
 double gaussian_cdf(test_e test, int num, int nz);
 #define gaussian_df(test, num) gaussian_cdf(test, num, 0)
 
@@ -108,14 +115,12 @@ double cjt_centered_kernel(counts3d table);
 double jt_var_kernel(counts2d table);
 double cjt_var_kernel(counts3d table);
 
-/* from shrinkage.c */
-void mi_lambda(double *n, double *lambda, double target, int num, int llx,
-    int lly, int llz);
+/* from {discrete,gaussian}/shrinkage.c */
 double cor_lambda(double *xx, double *yy, int nobs, int ncomplete,
-   double xm, double ym, double xsd, double ysd, double cor);
-double c_shmi(int *xx, int llx, int *yy, int lly, int num, int scale);
+    double xm, double ym, double xsd, double ysd, double cor);
+double c_shmi(int *xx, int llx, int *yy, int lly, int num, bool scale);
 double c_shcmi(int *xx, int llx, int *yy, int lly, int *zz, int llz,
-    int num, double *df, int scale);
+    int num, double *df, bool scale);
 double covmat_lambda(double **column, double *mean, covariance cov, int n,
     bool *missing, int nc);
 void covmat_shrink(covariance cov, double lambda);
@@ -124,7 +129,8 @@ void covmat_shrink(covariance cov, double lambda);
 void c_mcarlo(int *xx, int nr, int *yy, int nc, int num, int B,
     double *observed, double *pvalue, double alpha, test_e test, double *df);
 void c_cmcarlo(int *xx, int nr, int *yy, int nc, int *zz, int nl, int num,
-    int B, double *observed, double *pvalue, double alpha, test_e test, double *df);
+    int B, double *observed, double *pvalue, double alpha, test_e test,
+    double *df);
 void c_gauss_mcarlo(double *xx, double *yy, int num, int B, double *res,
     double alpha, test_e test, double *observed);
 void c_gauss_cmcarlo(double **column, int ncol, int num, int v1, int v2, int B,

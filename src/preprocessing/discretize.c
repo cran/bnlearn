@@ -7,6 +7,7 @@
 #include "../tests/tests.h"
 #include "preprocessing.h"
 
+/* discretize a variable into intervals of equal length. */
 int interval_discretization(double *orig, int *factor, int nbreaks,
     double *cutpoints, int nobs, bool debugging) {
 
@@ -33,11 +34,12 @@ double min = R_PosInf, max = R_NegInf, delta = 0;
     Rprintf("  > the range is [%lf, %lf], the interval length is %lf.\n",
         min, max, delta);
 
-  /* ... derive the factor integer code (missing values are handled
-   * appropriately because ceil(NA) is still NA)... */
+  /* ... derive the factor integer code, preserving missing values... */
   for (i = 0; i < nobs; i++) {
 
-    if (orig[i] == min)
+    if (ISNAN(orig[i]))
+      factor[i] = NA_INTEGER;
+    else if (orig[i] == min)
       factor[i] = 1;
     else
       factor[i] = (int)ceil((orig[i] - min) / delta);
@@ -49,16 +51,16 @@ double min = R_PosInf, max = R_NegInf, delta = 0;
     cutpoints[k] = min + k * delta;
   cutpoints[nbreaks] = max;
 
-  /* set the return status to an error if cutpoints are not distinct, that is,
-   * if they produce zero-length intervals. */
+  /* return an error if the cutpoints are not distinct. */
   for (k = 1; k < nbreaks; k++)
     if (fabs(cutpoints[k] - cutpoints[k - 1]) < MACHINE_TOL)
       return -1;
 
   return 0;
 
-}/*INTERVAL.DISCRETIZATION*/
+}/*INTERVAL_DISCRETIZATION*/
 
+/* discretize a variable into intervals of equal frequency. */
 int quantile_discretization(double *orig, int *factor, int nbreaks,
     double *cutpoints, int nobs, bool complete, bool debugging) {
 
@@ -101,7 +103,7 @@ double h = 0, *sorted = NULL;
     lo = (int)floor(cutpoints[k]);
     hi = (int)ceil(cutpoints[k]);
 
-    if ((cutpoints[k]) > lo && (sorted[hi] != sorted[lo])) {
+    if ((cutpoints[k] > lo) && (sorted[hi] != sorted[lo])) {
 
       h = (cutpoints[k] - lo);
       cutpoints[k] = (1 - h) * sorted[lo] + h * sorted[hi];
@@ -115,10 +117,9 @@ double h = 0, *sorted = NULL;
 
   }/*FOR*/
   cutpoints[0] = sorted[0];
-  cutpoints[nbreaks] = sorted[nobs - 1];
+  cutpoints[nbreaks] = sorted[nonNA - 1];
 
-  /* set the return status to an error if cutpoints are not distinct, that is,
-   * if they produce zero-length intervals. */
+  /* return an error if the cutpoints are not distinct. */
   for (k = 1; k < nbreaks; k++) {
 
     if (fabs(cutpoints[k] - cutpoints[k - 1]) < MACHINE_TOL) {
@@ -163,6 +164,8 @@ double h = 0, *sorted = NULL;
 
 }/*QUANTILE_DISCRETIZATION*/
 
+/* Hartemink's discretization, collapsing the levels that lose the least mutual
+ * information. */
 void hartemink_discretization(tabular work, int *nbreaks, double **cutpoints,
     bool debugging) {
 
@@ -171,9 +174,7 @@ long double cumulated = 0, candidate = 0, current_best = 0;
 bool all_done = FALSE;
 counts2d *counts = NULL;
 
-  /* contingecy tables become smaller in each iteration: allocate them once with
-   * their initial (maximum) dimensions and then gradually make them smaller,
-   * zeroing them before each use. */
+  /* allocate the contingency tables once, at their largest size. */
   counts = Calloc1D(work.m.ncols, sizeof(counts2d));
   for (i = 0; i < work.m.ncols; i++)
     max_nlvl = (max_nlvl < work.nlvl[i]) ? work.nlvl[i] : max_nlvl;
@@ -222,15 +223,15 @@ counts2d *counts = NULL;
         Rprintf("  > mutual information is %lf.\n", (double)cumulated);
 
       /* for each level of the i-th variable... */
-      for (k = 0, current_best = 0, index_best = 0; k < work.nlvl[i] - 1; k++) {
+      for (k = 0, current_best = 0, index_best = 0; k < work.nlvl[i] - 1;
+           k++) {
 
         if (debugging)
           Rprintf("  > collapsing [%g, %g] and [%g, %g], ",
             cutpoints[i][k], cutpoints[i][k + 1],
             cutpoints[i][k + 1], cutpoints[i][k + 2]);
 
-        /* ... tally up the mutual informations after collapsing the level and the
-         * next one... */
+        /* ... tally the mutual informations after merging each level... */
         for (j = 0, candidate = 0; j < work.m.ncols; j++)
           if (i != j)
             candidate += mi_kernel_collapsed(counts[j], k) / counts[j].nobs;
@@ -238,8 +239,7 @@ counts2d *counts = NULL;
         if (debugging)
           Rprintf("mutual information is now %lf.\n", (double)candidate);
 
-        /* ... and pick the level which increases the mutual information the
-         * least. */
+        /* ... and merge the one losing the least information. */
         if (candidate > current_best) {
 
           current_best = candidate;
@@ -255,8 +255,7 @@ counts2d *counts = NULL;
           cutpoints[i][index_best + 1], cutpoints[i][index_best + 2],
           (double)current_best);
 
-      /* remove the cutpoint in between the now-merged levels (remember that
-       * there is one more cutpoint than the number of breaks. */
+      /* remove the cutpoint between the merged levels. */
       for (k = index_best + 1; k < work.nlvl[i]; k++)
         cutpoints[i][k] = cutpoints[i][k + 1];
       cutpoints[i][work.nlvl[i]] = NA_REAL;

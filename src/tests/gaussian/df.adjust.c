@@ -1,6 +1,7 @@
 #include "../../include/rcore.h"
 #include "../tests.h"
 
+/* degrees of freedom of a conditional Gaussian test. */
 double gaussian_cdf(test_e test, int num, int nz) {
 
 double df = 0;

@@ -1,14 +1,13 @@
 
 # generic plot of an object of class 'bn' or 'bn.fit' using graphviz.
-graphviz.plot = function(x, highlight = NULL, groups, layout = "dot",
-    shape = "rectangle", fontsize = 12, main = NULL, sub = NULL,
-    render = TRUE) {
+graphviz.plot = function(x, highlight, groups, layout = "dot",
+    shape = "rectangle", fontsize = 12, main, sub, render = TRUE) {
 
-  # check whether graphviz is loaded.
   check.and.load.package("Rgraphviz")
+
   if (missing(x) || !is(x, c("bn", "scm", "bn.fit")))
     stop("an object of class 'bn', 'scm' or 'bn.fit' is required.")
-  # check render.
+
   check.logical(render)
 
   if (is(x, c("bn", "scm"))) {
@@ -32,18 +31,20 @@ graphviz.plot = function(x, highlight = NULL, groups, layout = "dot",
 }#GRAPHVIZ.PLOT
 
 # plot a graph with arcs formatted according to their own strength.
-strength.plot = function(x, strength, threshold, cutpoints, highlight = NULL,
-    groups, layout = "dot", shape = "rectangle", fontsize = 12, main = NULL,
-    sub = NULL, render = TRUE, debug = FALSE) {
+strength.plot = function(x, strength, threshold, cutpoints, highlight,
+    groups, layout = "dot", shape = "rectangle", fontsize = 12, main, sub,
+    render = TRUE, debug = FALSE) {
 
-  # check whether graphviz is loaded.
   check.and.load.package("Rgraphviz")
+
   check.bn(x)
-  # check the strength argument.
+  # check the strength argument and the associated threshold.
   check.bn.strength(strength)
   check.bn.strength.vs.bn(strength, x, exact.match = FALSE)
-  # check the strength threshold.
   threshold = check.threshold(threshold, network = x, strength = strength)
+
+  check.logical(render)
+  check.logical(debug)
 
   # check and match the strength coefficients.
   str = match.arcs.and.strengths(arcs = x$arcs, nodes = names(x$nodes),
@@ -78,19 +79,19 @@ strength.plot = function(x, strength, threshold, cutpoints, highlight = NULL,
 graphviz.chart = function(x, type = "barchart", layout = "dot",
     draw.labels = TRUE, grid = FALSE, scale = c(0.75, 1.1), col = "black",
     bg = "transparent", text.col = "black", bar.col = "black", strip.bg = bg,
-    main = NULL, sub = NULL) {
+    main, sub) {
 
+  check.fit(x)
   nodes = nodes(x)
   nnodes = length(nodes)
 
-  # check whether graphviz is loaded.
   check.and.load.package("Rgraphviz")
-  # check whether gRain is loaded.
-  check.and.load.package("gRain")
-  check.fit(x)
 
   if (is(x, "bn.fit.zinet"))
     stop("zero inflated networks are not supported.")
+  # gRain is only needed to compute the marginals of discrete networks.
+  if (is(x, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet")))
+    check.and.load.package("gRain")
 
   # check the plot type.
   check.label(type, choices = c("barchart", "dotplot", "barprob"),
@@ -117,17 +118,18 @@ graphviz.chart = function(x, type = "barchart", layout = "dot",
 
 # plot method for class 'bn'.
 plot.bn = function(x, ylim = c(0, 600), xlim = ylim, radius = 250, arrow = 35,
-  highlight = NULL, color = "red", ...) {
+  highlight, color = "red", ...) {
 
   check.bn(x)
 
-  if (!is.null(highlight)) {
+  # whether there is anything to highlight at all.
+  highlighting = !missing(highlight) && !is.null(highlight)
 
-    if (any(highlight %!in% names(x$nodes)))
-      stop("invalid node label.")
+  if (highlighting) {
 
-    if ((color %!in% colors()) && !is.numeric(color))
-      stop("invalid highlight color.")
+    # the nodes to highlight and the colour to highlight them with.
+    check.nodes(highlight, graph = x)
+    color = check.colour(color)
 
   }#THEN
   else {
@@ -149,7 +151,7 @@ plot.bn = function(x, ylim = c(0, 600), xlim = ylim, radius = 250, arrow = 35,
   # create an empty plot.
   do.call(plot, c(list(x = 0, y = 0, xlim = xlim, ylim = ylim), dots))
 
-  # set the stepping (in radiants) and the center of the plot.
+  # set the stepping (in radiants) and the centre of the plot.
   unit = 2 * pi / length(x$nodes)
   xc = mean(xlim)
   yc = mean(ylim)
@@ -168,9 +170,8 @@ plot.bn = function(x, ylim = c(0, 600), xlim = ylim, radius = 250, arrow = 35,
             (1 - arrow / sqrt(sum((coords[a[2],] - coords[a[1],])^2))) +
             coords[a[1],]
 
-      # if there's something to highlight, set the color according to
-      # the nature of the "highlight" argument.
-      if (!is.null(highlight)) {
+      # if there's something to highlight, set the colour.
+      if (highlighting) {
 
         if ((any(a %in% highlight) && (length(highlight) == 1)) ||
              (all(a %in% highlight) && (length(highlight) > 1)))
@@ -197,9 +198,8 @@ plot.bn = function(x, ylim = c(0, 600), xlim = ylim, radius = 250, arrow = 35,
   # add the names of the nodes
   for (i in 1:length(x$nodes)) {
 
-    # if there's something to highlight, set the color according to
-    # the nature of the "highlight" parameter.
-    if (!is.null(highlight)) {
+    # if there's something to highlight, set the colour.
+    if (highlighting) {
 
       if (names(x$nodes)[i] %in% highlight)
         underlined(coords[i, 1], coords[i, 2], names(x$nodes)[i], col = color)
@@ -226,20 +226,18 @@ plot.bn.fit = function(x, ...) {
 }#PLOT.BN.FIT
 
 # ECDF plot for 'bn.strength' objects.
-plot.bn.strength = function(x, draw.threshold = TRUE, main = NULL,
+plot.bn.strength = function(x, draw.threshold = TRUE, main,
     xlab = "arc strengths", ylab = "CDF(arc strengths)", ...) {
 
-  # check the draw.threshold flag.
   check.logical(draw.threshold)
-  # check the arcs strengths.
   check.bn.strength(x, valid = c("bootstrap", "bayes-factor"))
 
   # match the dots arguments.
   dots = sanitize.plot.dots(eval(list(...)), meaningless = c("xlim", "ylim"))
 
   # handle the title.
-  if (is.null(main))
-    main = paste("threshold = ", round(attr(x, "threshold"), digits = 3))
+  if (missing(main) || is.null(main))
+    main = paste("threshold =", round(attr(x, "threshold"), digits = 3))
 
   # draw the plot.
   do.call(plot, c(list(x = ecdf(x$strength), xlim = c(-0.1, 1.1), ylim = c(0, 1),
@@ -270,7 +268,7 @@ plot.bn.kcv.list = function(x, ..., main, xlab, ylab, connect = FALSE) {
 
   if (!is(x, "bn.kcv.list"))
     stop("x must be an object of class 'bn.kcv.list'.")
-  # check the connect flag.
+
   check.logical(connect)
 
   # store all cross-validation objects in a list for easy handling.
@@ -308,11 +306,11 @@ plot.bn.kcv.list = function(x, ..., main, xlab, ylab, connect = FALSE) {
 
 # graphical comparison of different network structures.
 graphviz.compare = function(x, ..., groups, layout = "dot", shape = "rectangle",
-    fontsize = 12, main = NULL, sub = NULL, diff = "from-first",
+    fontsize = 12, main, sub, diff = "from-first",
     diff.args = list()) {
 
-  # check whether graphviz is loaded.
   check.and.load.package("Rgraphviz")
+
   # check the first network structure.
   if (missing(x) || !is(x, c("bn", "scm", "bn.fit")))
     stop("an object of class 'bn', 'scm' or 'bn.fit' is required.")
@@ -330,15 +328,16 @@ graphviz.compare = function(x, ..., groups, layout = "dot", shape = "rectangle",
   # check that the networks in the list are valid and agree with each other.
   nodes = check.overlapping.to.compare(netlist)
   # check the titles and the subtitles for the networks.
-  if (!is.null(main))
+  if (!missing(main) && !is.null(main))
     if (!is.string.vector(main) || (length(main) != length(netlist)))
-      stop("'main' must a vector of character strings, one for each network.")
-  if (!is.null(sub))
+      stop("'main' must be a vector of character strings, one for each network.")
+  if (!missing(sub) && !is.null(sub))
     if (!is.string.vector(sub) || (length(sub) != length(netlist)))
-      stop("'sub' must a vector of character strings, one for each network.")
+      stop("'sub' must be a vector of character strings, one for each network.")
   # check the diff method.
   check.label(diff, choices = graphviz.network.diff.methods, argname = "diff")
   # check the diff extra arguments.
+  diff.args = check.args.list(diff.args, argname = "diff.args")
   args = graphviz.network.diff.extra.args[[diff]]
   if (diff == "none") {
 
@@ -394,11 +393,6 @@ graphviz.compare = function(x, ..., groups, layout = "dot", shape = "rectangle",
       diff.args$show.first = TRUE
 
   }#THEN
-
-  # gather all the node labels.
-
-
-  # the sanitization of "layout" and "shape" is left to the backend.
 
   graphviz.compare.backend(netlist = netlist, nodes = nodes, groups = groups,
     layout = layout, shape = shape, fontsize = fontsize, main = main, sub = sub,

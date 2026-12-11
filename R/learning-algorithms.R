@@ -1,7 +1,7 @@
 
 # constraint-based learning algorithms.
-bnlearn = function(data, cluster = NULL, whitelist, blacklist, test = NULL,
-    alpha = NULL, extra.args = list(), algorithm, max.sx = NULL, debug = FALSE,
+bnlearn = function(data, cluster, whitelist, blacklist, test,
+    alpha, extra.args = list(), algorithm, max.sx, debug = FALSE,
     undirected = FALSE) {
 
   reset.test.counter()
@@ -62,68 +62,35 @@ bnlearn = function(data, cluster = NULL, whitelist, blacklist, test = NULL,
         cluster = cluster)
 
   }#THEN
-  else if (algorithm == "gs") {
+  else if (algorithm %in% c("gs", "iamb", "inter.iamb", "iamb.fdr")) {
+
+    if (algorithm == "gs")
+      mb.fun = gs.markov.blanket
+    else if (algorithm == "iamb")
+      mb.fun = ia.markov.blanket
+    else if (algorithm == "inter.iamb")
+      mb.fun = inter.ia.markov.blanket
+    else if (algorithm == "iamb.fdr")
+      mb.fun = ia.fdr.markov.blanket
 
     local.structure =
-      grow.shrink(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
+      mb.based.learning(data = data, cluster = cluster, mb.fun = mb.fun,
+        whitelist = whitelist, blacklist = full.blacklist, test = test,
+        alpha = alpha, extra.args = extra.args, max.sx = max.sx, debug = debug)
 
   }#THEN
-  else if (algorithm == "iamb") {
+  else if (algorithm %in% c("mmpc", "si.hiton.pc")) {
+
+    if (algorithm == "mmpc")
+      forward.fun = maxmin.pc.forward.phase
+    else if (algorithm == "si.hiton.pc")
+      forward.fun = si.hiton.pc.heuristic
 
     local.structure =
-      incremental.association(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
-
-  }#THEN
-  else if (algorithm == "fast.iamb") {
-
-    warning("fast.iamb() is deprecated and will be removed in 2027.")
-
-    local.structure =
-      fast.incremental.association(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
-
-  }#THEN
-  else if (algorithm == "inter.iamb") {
-
-    local.structure =
-      inter.incremental.association(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
-
-  }#THEN
-  else if (algorithm == "iamb.fdr") {
-
-    local.structure =
-      incremental.association.fdr(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
-
-  }#THEN
-  else if (algorithm == "mmpc") {
-
-    local.structure =
-      maxmin.pc(data = data, whitelist = whitelist, blacklist = full.blacklist,
-        test = test, alpha = alpha, extra.args = extra.args, debug = debug,
-        max.sx = max.sx, cluster = cluster)
-
-  }#THEN
-  else if (algorithm == "si.hiton.pc") {
-
-    local.structure =
-      si.hiton.pc.backend(data = data, whitelist = whitelist,
-        blacklist = full.blacklist, test = test, alpha = alpha,
-        extra.args = extra.args, max.sx = max.sx, debug = debug,
-        cluster = cluster)
+      local.pc.learning(data = data, cluster = cluster, forward.fun = forward.fun,
+        whitelist = whitelist, blacklist = full.blacklist, test = test,
+        alpha = alpha, extra.args = extra.args, max.sx = max.sx,
+        empty.dsep = (algorithm == "mmpc"), debug = debug)
 
   }#THEN
   else if (algorithm == "hpc") {
@@ -173,8 +140,69 @@ bnlearn = function(data, cluster = NULL, whitelist, blacklist, test = NULL,
 
 }#BNLEARN
 
+# constraint-based learning: learn the blankets, then the neighbourhoods.
+mb.based.learning = function(data, cluster = NULL, mb.fun, whitelist, blacklist,
+    test, alpha, extra.args = list(), max.sx = ncol(data), debug = FALSE) {
+
+  nodes = names(data)
+
+  # learn the markov blankets.
+  mb = smartSapply(cluster, as.list(nodes), mb.fun, data = data, nodes = nodes,
+         alpha = alpha, extra.args = extra.args, whitelist = whitelist,
+         blacklist = blacklist, test = test, max.sx = max.sx, debug = debug)
+  names(mb) = nodes
+
+  # check markov blankets for consistency.
+  mb = enforce.symmetry(mb, mb = TRUE, debug = debug)
+
+  # refine markov blankets into a skeleton.
+  mb = smartSapply(cluster, as.list(nodes), neighbour, mb = mb, data = data,
+         alpha = alpha, extra.args = extra.args, whitelist = whitelist,
+         blacklist = blacklist, test = test, max.sx = max.sx, debug = debug)
+  names(mb) = nodes
+
+  # check neighbourhood sets for consistency.
+  mb = enforce.symmetry(mb, debug = debug)
+
+  return(mb)
+
+}#MB.BASED.LEARNING
+
+# constraint-based learning: parents-children approches.
+local.pc.learning = function(data, cluster = NULL, forward.fun, whitelist,
+    blacklist, test, alpha, extra.args = list(), max.sx = ncol(data),
+    empty.dsep = TRUE, debug = FALSE) {
+
+  nodes = names(data)
+
+  # forward pass, adding nodes.
+  mb = smartSapply(cluster, as.list(nodes), forward.fun, data = data,
+         nodes = nodes, alpha = alpha, extra.args = extra.args,
+         whitelist = whitelist, blacklist = blacklist, test = test,
+         max.sx = max.sx, debug = debug)
+  names(mb) = nodes
+
+  # backward pass, pruning nodes.
+  mb = smartSapply(cluster, as.list(nodes), neighbour, mb = mb, data = data,
+         alpha = alpha, extra.args = extra.args, whitelist = whitelist,
+         blacklist = blacklist, test = test, max.sx = max.sx, markov = FALSE,
+         empty.dsep = empty.dsep, debug = debug)
+  names(mb) = nodes
+
+  # make up a set of believable markov blankets, using all the nodes within
+  # distance 2 from the target node (which is a superset).
+  for (node in nodes)
+    mb[[node]]$mb = fake.markov.blanket(mb, node)
+
+  # check neighbourhood sets for consistency.
+  mb = enforce.symmetry(mb, debug = debug)
+
+  return(mb)
+
+}#LOCAL.PC.LEARNING
+
 # score-based learning algorithms.
-greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
+greedy.search = function(data, start, whitelist, blacklist, score,
     algorithm, ..., optimized = TRUE, debug = FALSE) {
 
   # check the data are there.
@@ -186,6 +214,7 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
   score = check.score(score, data = data)
 
   check.logical(debug)
+  check.logical(optimized)
 
   # check unused arguments in misc.args.
   extra = list(...)
@@ -194,10 +223,9 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
   check.unused.args(extra, c(learning.extra.args[[algorithm]],
                              score.extra.args[[score]]))
 
-  # expand and check the max.iter argument (common to all algorithms).
+  # expand and check shared arguments.
   max.iter = check.max.iter(misc.args$max.iter)
-  # expand and check the maxp argument (common to all algorithms).
-  maxp = check.maxp(misc.args$maxp, nnodes = ncol(data))
+  maxp = check.maxp(misc.args$maxp, nodes = nodes)
 
   if (algorithm == "hc") {
 
@@ -206,6 +234,9 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
     # expand and check the magnitude of the perturbation when random restarts
     # are effectively used.
     perturb = ifelse((restart > 0), check.perturb(misc.args$perturb), 0)
+    # hill climbing does not use a tabu list.
+    tabu = 0
+    max.tabu = 0
 
   }#THEN
   else if (algorithm == "tabu") {
@@ -213,6 +244,9 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
     # expand and check the arguments related to the tabu list.
     tabu = check.tabu(misc.args$tabu)
     max.tabu = check.max.tabu(misc.args$max.tabu, tabu)
+    # tabu search can also use random restarts to escape local maxima.
+    restart = check.restart(misc.args$restart)
+    perturb = ifelse((restart > 0), check.perturb(misc.args$perturb), 0)
 
   }#THEN
 
@@ -221,7 +255,7 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
                 algo = algorithm, criterion = score)
   blacklist = build.blacklist(blacklist, whitelist, nodes, algo = algorithm)
   # if there is no preseeded network, use an empty one.
-  if (is.null(start))
+  if (missing(start) || is.null(start))
     start = empty.graph(nodes = nodes)
   else {
 
@@ -232,16 +266,15 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
     check.arcs.against.assumptions(start$arcs, data, score)
     # check the preseeded network against the maximum number of parents.
     nparents = sapply(start$nodes, function(x) length(x$parents))
-    if (any(nparents > maxp))
-      stop("nodes ", paste(names(which(nparents > maxp)), collapse = " "),
+    over.maxp = nparents > maxp[names(nparents)]
+    if (any(over.maxp))
+      stop("nodes ", sQuote(names(which(over.maxp))),
         " have more than 'maxp' parents.")
-    # check the preseeded network is valid for the model assumptions.
-    check.arcs.against.assumptions(start$arcs, data, score)
 
   }#ELSE
 
   # apply the whitelist to the preseeded network; undirected arcs are allowed
-  # but applied as directed to interoperate with bnlearn() in hybrid.search().
+  # but applied as directed to allow hybrid.search().
   if (!is.null(whitelist)) {
 
     for (i in 1:nrow(whitelist))
@@ -260,6 +293,17 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
 
   # be sure the graph structure is up to date.
   start$nodes = cache.structure(names(start$nodes), arcs = start$arcs)
+  # a whitelist cannot force a node to have more parents than allowed by maxp,
+  # either on its own or combined with the preseeded network.
+  if (!is.null(whitelist)) {
+
+    nparents = sapply(start$nodes, function(x) length(x$parents))
+    over.maxp = nparents > maxp[names(nparents)]
+    if (any(over.maxp))
+      stop("nodes ", sQuote(names(which(over.maxp))),
+        " have more than 'maxp' parents once the whitelist is applied.")
+
+  }#THEN
   # no party if the graph is partially directed.
   if (!is.completely.directed(start))
     stop("the graph is only partially directed.")
@@ -274,25 +318,13 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
   # reset the test counter.
   reset.test.counter()
 
-  # call the right backend.
-  if (algorithm == "hc") {
+  dag = tabu.with.restarts(x = data, start = start, whitelist = whitelist,
+          blacklist = blacklist, score = score, extra.args = extra.args,
+          restart = restart, perturb = perturb, tabu.length = tabu,
+          max.tabu = max.tabu, max.iter = max.iter, maxp = maxp,
+          optimized = optimized, debug = debug)
 
-    dag = hill.climbing(x = data, start = start, whitelist = whitelist,
-      blacklist = blacklist, score = score, extra.args = extra.args,
-      restart = restart, perturb = perturb, max.iter = max.iter,
-      maxp = maxp, optimized = optimized, debug = debug)
-
-  }#THEN
-  else if (algorithm == "tabu"){
-
-    dag = tabu.search(x = data, start = start, whitelist = whitelist,
-      blacklist = blacklist, score = score, extra.args = extra.args,
-      max.iter = max.iter, optimized = optimized, tabu = tabu,
-      maxp = maxp, debug = debug)
-
-  }#THEN
-
-  # set the metadata of the network in one stroke.
+  # set the metadata.
   dag$learning = list(whitelist = whitelist, blacklist = blacklist,
     test = score, ntests = test.counter(),
     algo = algorithm, args = extra.args, optimized = optimized,
@@ -306,11 +338,19 @@ greedy.search = function(data, start = NULL, whitelist, blacklist, score = NULL,
 hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
     restrict.args = list(), maximize.args = list(), debug = FALSE) {
 
+  # check the data are there.
+  data = check.data(data, allow.missing = TRUE)
   nodes = names(data)
 
   # check the restrict and maximize arguments.
   check.learning.algorithm(restrict, class = c("constraint", "mim"))
   check.learning.algorithm(maximize, class = "score")
+  check.logical(debug)
+  # check the arguments passed to the restrict and maximize phases.
+  restrict.args = check.args.list(restrict.args, argname = "restrict.args")
+  maximize.args = check.args.list(maximize.args, argname = "maximize.args")
+  restrict.args = check.restrict.args(restrict.args, restrict = restrict,
+                    data = data)
   # choose the right algorithm for the job.
   if ((restrict == "mmpc") && (maximize == "hc"))
     algorithm = "mmhc"
@@ -322,7 +362,7 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* restrict phase, using the", learning.labels[restrict] ,"algorithm.\n")
+    cat("* restrict phase, using the ", learning.labels[restrict], " algorithm.\n", sep = "")
 
   }#THEN
 
@@ -335,27 +375,9 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
   ## restrict phase.
   if (restrict %in% constraint.based.algorithms) {
 
-    # optional arguments to tests should be encapsulated into the extra.args
-    # argument expected by bnlearn().
-    if ("test" %in% names(restrict.args)) {
-
-      test.label = restrict.args[["test"]]
-      test.args = intersect(test.extra.args[[test.label]], names(restrict.args))
-      extra.args = restrict.args[test.args]
-      restrict.args[["extra.args"]] = extra.args
-      restrict.args[test.args] = NULL
-
-    }#THEN
-
-    # merge the user-provided arguments with the defaults, making sure not to
-    # overwrite critical arguments.
+    # add the critical arguments, which the user cannot override.
     critical.arguments =
       c("data", "algorithm", "whitelist", "blacklist", "debug", "undirected")
-    named.arguments = names(formals(bnlearn))
-    named.arguments = setdiff(named.arguments, critical.arguments)
-    other.arguments = setdiff(names(restrict.args), named.arguments)
-    check.unused.args(other.arguments, character(0))
-
     restrict.args[critical.arguments] =
       list(data, algorithm = restrict, whitelist = whitelist,
            blacklist = blacklist, debug = debug, undirected = TRUE)
@@ -364,9 +386,6 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
 
   }#THEN
   else if (restrict %in% mim.based.algorithms) {
-
-    # warn about and remove unused arguments.
-    restrict.args = check.unused.args(restrict.args, "mi")
 
     rst = mi.matrix(data, whitelist = whitelist, blacklist = blacklist,
             algorithm = restrict, mi = restrict.args$mi, debug = debug)
@@ -380,7 +399,7 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* maximize phase, using the", learning.labels[maximize] ,"algorithm.\n")
+    cat("* maximize phase, using the ", learning.labels[maximize], " algorithm.\n", sep = "")
 
   }#THEN
 
@@ -393,6 +412,12 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
   named.arguments = setdiff(named.arguments, critical.arguments)
   check.unused.args(intersect(critical.arguments, names(maximize.args)),
                     character(0))
+
+  # drop illegal arc directions; local learning algorithms do their own thing.
+  if (restrict %in% constraint.based.algorithms)
+    whitelist = rst$learning$whitelist
+  else if (!is.null(whitelist))
+    whitelist = check.arcs(whitelist, nodes = nodes)
 
   # constraint-based algorithms allow whitelisting an arc in both directions,
   # but score-based algorithms do not; if the whitelist contains undirected arcs
@@ -409,7 +434,7 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
 
   dag = do.call("greedy.search", maximize.args)
 
-  # set the metadata of the network in one stroke.
+  # set the metadata.
   dag$learning = list(whitelist = rst$learning$whitelist,
     blacklist = rst$learning$blacklist, test = dag$learning$test,
     ntests = dag$learning$ntests + rst$learning$ntests, algo = algorithm,
@@ -424,7 +449,7 @@ hybrid.search = function(data, whitelist, blacklist, restrict, maximize,
 }#HYBRID.SEARCH
 
 # learning algorithm based on the mutual information matrix.
-mi.matrix = function(data, whitelist, blacklist, algorithm, mi = NULL,
+mi.matrix = function(data, whitelist, blacklist, algorithm, mi,
     debug = FALSE) {
 
   # check the data are there.
@@ -451,7 +476,7 @@ mi.matrix = function(data, whitelist, blacklist, algorithm, mi = NULL,
   }#THEN
   else if (algorithm == "chow.liu") {
 
-    # check whether any node has all incident arcs blacklisted; if so it's
+    # check whether any node has all incident arcs blacklisted; if so, it's
     # simply not possible to learn a tree spanning all the nodes.
     culprit = names(which(table(blacklist) == 2 * (ncol(data) - 1)))
 
@@ -471,9 +496,9 @@ mi.matrix = function(data, whitelist, blacklist, algorithm, mi = NULL,
   ugraph$nodes = cache.structure(nodes, arcs = arcs)
   # set the metadata of the network in one stroke.
   ugraph$learning = list(whitelist = whitelist, blacklist = blacklist,
-    test = as.character(mi.estimator.tests[estimator]), alpha = 0.05,
+    test = as.character(mi.estimator.tests[estimator]),
     ntests = nnodes * (nnodes - 1) / 2, algo = algorithm, undirected = TRUE,
-    args = list(estimator = estimator))
+    args = list(estimator = estimator, alpha = 0.05))
 
   invisible(ugraph)
 
@@ -481,8 +506,7 @@ mi.matrix = function(data, whitelist, blacklist, algorithm, mi = NULL,
 
 # learn the markov blanket of a single node.
 mb.backend = function(data, target, algorithm, whitelist, blacklist,
-    start = NULL, test = NULL, alpha = 0.05, extra.args = list(), max.sx = NULL,
-    debug = FALSE) {
+    start, test, alpha = 0.05, extra.args = list(), max.sx, debug = FALSE) {
 
   reset.test.counter()
 
@@ -505,7 +529,7 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
   max.sx = check.largest.sx.set(max.sx, data)
 
   # check the initial status of the markov blanket.
-  if (!is.null(start)) {
+  if (!missing(start) && !is.null(start)) {
 
     # must be made up of valid node labels.
     check.nodes(nodes = start, graph = nodes[nodes != target])
@@ -528,7 +552,7 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
 
     # target variable in the whitelist does not make much sense.
     if (target %in% whitelist)
-      warning("target variable in the whitelist.")
+      stop("target variable in the whitelist.")
     # check the labels of the whitelisted nodes.
     check.nodes(nodes = whitelist, graph = nodes[nodes != target])
 
@@ -540,7 +564,7 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
   # remove whitelisted nodes from the blacklist.
   if (!is.null(whitelist) && !is.null(blacklist)) {
 
-    blacklist = blacklist[blacklist %!in% whitelist]
+    blacklist = blacklist[blacklist %notin% whitelist]
 
     if (length(blacklist) == 0)
       blacklist = NULL
@@ -556,8 +580,10 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
     # check the labels of the blacklisted nodes.
     check.nodes(nodes = blacklist, graph = nodes[nodes != target])
 
-    nodes = nodes[nodes %!in% blacklist]
+    nodes = nodes[nodes %notin% blacklist]
     data = data[, nodes, drop = FALSE]
+    # blacklisted nodes cannot be in the initial Markov blanket.
+    start = start[start %notin% blacklist]
 
     # re-validate the data.
     data = check.data(data, allow.missing = TRUE)
@@ -580,16 +606,6 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
   else if (algorithm == "iamb") {
 
     mb = ia.markov.blanket(target = target, data = data, nodes = nodes,
-           alpha = alpha, extra.args = extra.args, whitelist = whitelist,
-           blacklist = NULL, start = start, test = test, max.sx = max.sx,
-           debug = debug)
-
-  }#THEN
-  else if (algorithm == "fast.iamb") {
-
-    warning("fast.iamb() is deprecated and will be removed in 2027.")
-
-    mb = fast.ia.markov.blanket(target = target, data = data, nodes = nodes,
            alpha = alpha, extra.args = extra.args, whitelist = whitelist,
            blacklist = NULL, start = start, test = test, max.sx = max.sx,
            debug = debug)
@@ -618,8 +634,7 @@ mb.backend = function(data, target, algorithm, whitelist, blacklist,
 
 # learn the neighbourhood of a single node.
 nbr.backend = function(data, target, algorithm, whitelist, blacklist,
-    test = NULL, alpha = 0.05, extra.args = list(), max.sx = NULL,
-    debug = FALSE) {
+    test, alpha = 0.05, extra.args = list(), max.sx, debug = FALSE) {
 
   reset.test.counter()
 
@@ -652,7 +667,7 @@ nbr.backend = function(data, target, algorithm, whitelist, blacklist,
 
     # target variable in the whitelist does not make much sense.
     if (target %in% whitelist)
-      warning("target variable in the whitelist.")
+      stop("target variable in the whitelist.")
     # check the labels of the whitelisted nodes.
     check.nodes(nodes = whitelist, graph = nodes[nodes != target])
 
@@ -664,7 +679,7 @@ nbr.backend = function(data, target, algorithm, whitelist, blacklist,
   # remove whitelisted nodes from the blacklist.
   if (!is.null(whitelist) && !is.null(blacklist)) {
 
-    blacklist = blacklist[blacklist %!in% whitelist]
+    blacklist = blacklist[blacklist %notin% whitelist]
 
     if (length(blacklist) == 0)
       blacklist = NULL
@@ -680,9 +695,11 @@ nbr.backend = function(data, target, algorithm, whitelist, blacklist,
     # check the labels of the blacklisted nodes.
     check.nodes(nodes = blacklist, graph = nodes[nodes != target])
 
-    nodes = nodes[nodes %!in% blacklist]
+    nodes = nodes[nodes %notin% blacklist]
     data = data[, nodes, drop = FALSE]
-    names(data) = nodes
+
+    # re-validate the data.
+    data = check.data(data, allow.missing = TRUE)
 
   }#THEN
 
@@ -749,30 +766,20 @@ bayesian.classifier = function(data, algorithm, training, explanatory,
   check.logical(debug)
   # check the learning algorithm.
   check.learning.algorithm(algorithm, class = "classifier")
-  # check the training node (the center of the star-shaped graph).
+  # check the training node (the centre of the star-shaped graph).
   check.nodes(training, max.nodes = 1)
   # check the data.
   data = check.data(data, allowed.types = discrete.data.types,
            allow.missing = TRUE, stop.if.all.missing = TRUE)
 
-  # check the explanatory variables.
-  if (missing(data)) {
-
-    check.nodes(explanatory)
-
-  }#THEN
-  else {
-
-    vars = names(data)
-    # check the label of the training variable.
-    check.nodes(training, graph = vars, max.nodes = 1)
-    # check the labels of the explanatory variables.
-    if (missing(explanatory))
-      explanatory = vars[vars != training]
-    else
-      check.nodes(explanatory, graph = explanatory)
-
-  }#ELSE
+  vars = names(data)
+  # check the label of the training variable.
+  check.nodes(training, graph = vars, max.nodes = 1)
+  # check the labels of the explanatory variables.
+  if (missing(explanatory))
+    explanatory = vars[vars != training]
+  else
+    check.nodes(explanatory, graph = vars)
 
   # check that at least one explanatory variable is provided.
   if (length(explanatory) == 0)
@@ -792,7 +799,7 @@ bayesian.classifier = function(data, algorithm, training, explanatory,
 
     # arcs to and from the training node cannot be whitelisted or blacklisted.
     if ((training %in% whitelist) || (training %in% blacklist))
-      stop("blacklisting arcs to and from the training node is not allowed.")
+      stop("whitelisting or blacklisting arcs to and from the training node is not allowed.")
 
   }#THEN
 
@@ -860,7 +867,7 @@ lingam.learners = function(data, cluster, algorithm, whitelist, blacklist, mi,
   else {
 
     check.label(mi, choices = c("pwling", "gkernel"),
-      labels = c("Pairwise Non-Gauss.", "Gauss. Kernel"),
+      labels = c(pwling = "Pairwise Non-Gauss.", gkernel = "Gauss. Kernel"),
       argname = "mutual information estimator")
 
   }#ELSE
@@ -893,6 +900,7 @@ lingam.learners = function(data, cluster, algorithm, whitelist, blacklist, mi,
   if (algorithm == "direct.lingam") {
 
     maximize = check.dlingam.maximize(maximize)
+    maximize.args = check.args.list(maximize.args, argname = "maximize.args")
     maximize.args = check.dlingam.maximize.args(maximize,
                       extra.args = maximize.args, data = data)
 

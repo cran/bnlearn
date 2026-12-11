@@ -19,7 +19,7 @@ SEXP class;
 }/*C_IS*/
 
 /* get the list element named str, or return NULL. */
-SEXP getListElement(SEXP list, char *str) {
+SEXP getListElement(SEXP list, const char *str) {
 
 SEXP elmt = R_NilValue, names = getAttrib(list, R_NamesSymbol);
 int i = 0;
@@ -60,8 +60,7 @@ SEXP result, levels, lvls;
 
   }/*ELSE*/
 
-  /* match the elements of the vector against the levels, preserving NAs and
-   * setting to NA those elements that cannot be matched to a level. */
+  /* match the elements against the levels, unmatched elements become NAs. */
   PROTECT(result = match(levels, vector, 0));
   r = INTEGER(result);
 
@@ -94,7 +93,7 @@ int i = 0, j = 0, k = 0;
     for (i = 0; i < ncomplete; i++)
       qr[i] = 1;
 
-    /* copy the data to the right comun of the matrix. */
+    /* copy the data to the right column of the matrix. */
     for (j = 0; j < ncol; j++)
       for (i = 0, k = 0; i < nrow; i++)
         if (complete[i])
@@ -107,7 +106,7 @@ int i = 0, j = 0, k = 0;
     for (i = 0; i < nrow; i++)
       qr[i] = 1;
 
-    /* copy the data to the right comun of the matrix. */
+    /* copy the data to the right column of the matrix. */
     for (i = 0; i < ncol; i++)
       memcpy(qr + (i + 1) * nrow, x[i], nrow * sizeof(double));
 
@@ -116,7 +115,7 @@ int i = 0, j = 0, k = 0;
 }/*C_QR_MATRIX*/
 
 /* data-independent pointer extraction without USE_RINTERNALS. */
-void *DATAPTR(SEXP x) {
+void *DPTR(SEXP x) {
 
   switch(TYPEOF(x)) {
 
@@ -132,22 +131,9 @@ void *DATAPTR(SEXP x) {
 
   return NULL;
 
-}/*DATAPTR*/
+}/*DPTR*/
 
-/* encapsulate a floating point number in a SEXP. */
-SEXP mkReal(double x) {
-
-SEXP scalar;
-
-  PROTECT(scalar = allocVector(REALSXP, 1));
-  NUM(scalar) = x;
-  UNPROTECT(1);
-
-  return scalar;
-
-}/*MKREAL*/
-
-/* variadic version of mkReal(). */
+/* build a real vector from a variable number of values. */
 SEXP mkRealVec(int n, ...) {
 
 va_list reals;
@@ -216,8 +202,8 @@ SEXP subvec, subvec_names, cur, try, vec_names;
     else if (cur_type == INTSXP)
       try = cur;
     else
-      error("unknown subset object type (class: %s).",
-        CHAR(STRING_ELT(getAttrib(cur, R_ClassSymbol), 0)));
+      error("unknown subset object type (type: %s).",
+        type2char(TYPEOF(cur)));
 
     /* ... and save them in the return value. */
     switch(TYPEOF(vec)) {
@@ -237,6 +223,7 @@ SEXP subvec, subvec_names, cur, try, vec_names;
 
       case REALSXP:
         for (j = 0; j < length(cur); j++) {
+
           idx = INTEGER(try)[j] - 1;
           REAL(subvec)[k] = REAL(vec)[idx];
           if (cur_type == STRSXP)
@@ -260,28 +247,3 @@ SEXP subvec, subvec_names, cur, try, vec_names;
   return subvec;
 
 }/*SUBSET_BY_NAME*/
-
-/* check all elements of a SEXP are equal to a value. */
-bool all_equal(SEXP vec, SEXP val) {
-
-int i = 0, *vl = NULL, al = FALSE;
-
-  switch(TYPEOF(vec)) {
-
-    case LGLSXP:
-      vl = LOGICAL(vec);
-      al = isTRUE(val);
-      for (i = 0; i < length(vec); i++)
-        if (vl[i] != al)
-          return FALSE;
-      break;
-
-    default:
-      error("unknown object type (class: %s).",
-        CHAR(STRING_ELT(getAttrib(vec, R_ClassSymbol), 0)));
-
-  }/*SWITCH*/
-
-  return TRUE;
-
-}/*ALL_EQUAL*/

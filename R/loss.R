@@ -15,7 +15,7 @@ loss.function = function(fitted, data, loss, extra.args, debug = FALSE) {
   }#ELSE
 
   if (debug)
-    cat("  @ effetive sample size is", result$effective.size, ".\n")
+    cat("  @ effective sample size is", result$effective.size, ".\n")
 
   return(result)
 
@@ -66,19 +66,19 @@ auroc.loss = function(observed, probabilities) {
     # ... and compute all the (FPR, TPR) points in the ROC curve.
     fast.pred = function(c) levels(labels)[(probabilities > c) + 1L]
     fp = sapply(cutoffs, function(c)
-           sum((fast.pred(c) == pos.class) & (labels == neg.class)) )
+           how.many((fast.pred(c) == pos.class) & (labels == neg.class)) )
     tp = sapply(cutoffs, function(c)
-           sum((fast.pred(c) == pos.class) & (labels == pos.class)) )
+           how.many((fast.pred(c) == pos.class) & (labels == pos.class)) )
 
-    fpr = fp / sum(labels == neg.class)
-    tpr = tp / sum(labels == pos.class)
+    fpr = fp / how.many(labels == neg.class)
+    tpr = tp / how.many(labels == pos.class)
 
     # keep those that are usable...
     complete = is.finite(fpr) & is.finite(tpr)
     fpr = fpr[complete]
     tpr = tpr[complete]
     # ... and give up if there are too few of them.
-    if (sum(complete) < 2)
+    if (how.many(complete) < 2)
       return(NA)
 
     # compute the AUC.
@@ -203,7 +203,7 @@ holdout.loss.postprocess = function(kcv, kcv.length, loss, extra.args, data) {
   else if (loss == "auroc") {
 
     values = sapply(kcv, function(fold) {
-      auroc.loss(fold$probabilities, fold$probabilities)
+      auroc.loss(fold$observed, fold$probabilities)
     })
 
   }#THEN

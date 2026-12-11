@@ -45,7 +45,7 @@
 \description{
 
   Assign or extract various quantities of interest from an object of class
-  \code{bn} of \code{bn.fit}.
+  \code{bn} or \code{bn.fit}.
 
 }
 \usage{
@@ -87,7 +87,7 @@ alst(x)
 alst(x, check.cycles = TRUE, check.illegal = TRUE, debug = FALSE) <- value
 
 ## graphs
-nparams(x, data, estimator = NULL, debug = FALSE)
+nparams(x, data, estimator, debug = FALSE)
 ntests(x)
 
 ## shared with the graph package.
@@ -99,22 +99,27 @@ ntests(x)
 \S4method{degree}{bn.fit}(object, Nodes)
 }
 \arguments{
-  \item{x,object}{an object of class \code{bn} or \code{bn.fit}. The replacement
-    form of \code{parents()}, \code{children()}, \code{arcs()}, \code{amat} and
-    \code{alst()} requires an object of class \code{bn}.}
-  \item{node,Nodes}{a character string, the label of a node.}
+  \item{x, object}{an object of class \code{bn} or \code{bn.fit}. The
+    replacement forms of \code{parents()}, \code{children()}, \code{arcs()},
+    \code{amat()} and \code{alst()} require an object of class \code{bn}, and
+    so does \code{ntests()}.}
+  \item{node, Nodes}{a character string, the label of a node.}
   \item{max.dist}{a positive integer, the maximum number of arcs (distance) from
-    the node at the center of the neighbourhood.}
+    the node at the centre of the neighbourhood. Values larger than the number
+    of nodes are reduced to it with a warning.}
   \item{value}{either a vector of character strings (for \code{parents()} and
     \code{children()}), an adjacency matrix (for \code{amat()}), an arc list
     (for \code{alst()}) or a data frame with two columns (optionally labelled
-    "from" and "to", for \code{arcs()}).}
+    "from" and "to", for \code{arcs()}). For \code{parents()} and
+    \code{children()}, an empty vector removes all the parents or children of
+    the node.}
   \item{data}{a data frame containing the data the Bayesian network was learned
-    from. It's only needed if \code{x} is an object of class \code{bn}.}
+    from. It is only needed if \code{x} is an object of class \code{bn}, which
+    must be a completely directed graph.}
   \item{estimator}{a character string, the parameter estimator that will be used
-    to fit the network; see \code{\link{bn.fit}} for the available estimators. It
-    determines the number of parameters of the continuous nodes. If \code{NULL},
-    it defaults to the estimator implied by the type of the data.}
+    to fit the network; see \code{\link{bn.fit}} for the available estimators.
+    It determines the number of parameters of the continuous nodes. If none is
+    specified, the estimator implied by the type of the data is used.}
   \item{check.cycles}{a boolean value. If \code{FALSE}, the returned network
     will not be checked for cycles.}
   \item{check.illegal}{a boolean value. If \code{TRUE}, arcs that break the
@@ -125,6 +130,20 @@ ntests(x)
 }
 \details{
 
+  Undirected arcs are counted once by \code{narcs()} and are returned as two
+  arcs with opposite directions by \code{arcs()}, \code{undirected.arcs()}
+  and \code{incident.arcs()}. \code{parents()}, \code{children()},
+  \code{in.degree()}, \code{out.degree()}, \code{incoming.arcs()} and
+  \code{outgoing.arcs()} only consider directed arcs; \code{nbr()} and
+  \code{degree()} consider undirected arcs as well.
+
+  \code{compelled.arcs()} returns the arcs that have the same direction in
+  all the networks in the equivalence class of \code{x};
+  \code{reversible.arcs()} returns the remaining arcs of \code{x}.
+
+  The number of parameters returned by \code{nparams()} is computed as
+  follows:
+
   \itemize{
 
     \item The number of parameters of a discrete Bayesian network is defined as
@@ -132,14 +151,14 @@ ntests(x)
       given its parents (Chickering, 1995).
     \item For Gaussian Bayesian networks, the distribution of each node can be
       viewed as a linear regression, so it has a number of parameters equal to
-      the number of the node's parents plus one (the intercept), as per
-      Neapolitan (2003).
-   \item For conditional linear Gaussian networks, the number of parameters of
+      the number of the node's parents plus two (the intercept and the
+      standard deviation of the residuals), as per Neapolitan (2003).
+   \item For conditional Gaussian networks, the number of parameters of
      discrete and Gaussian nodes is as above. The number of parameters of
-     conditional Gaussian nodes is equal to \code{1} plus the number of
-     continuous parents (who get one regression coefficient each, plus the
-     intercept) times the number of configurations of the discrete parents (each
-     configuration has an associated regression model).
+     conditional Gaussian nodes is equal to the number of continuous parents
+     plus two (one regression coefficient each, the intercept and the standard
+     deviation of the residuals) times the number of configurations of the
+     discrete parents (each configuration has an associated regression model).
    \item For zero-inflated networks, the number of parameters of each node is
      equal to twice the number of parents plus three. They correspond to the
      set of regression coefficients of the zero-inflation component, that of
@@ -165,13 +184,13 @@ ntests(x)
 
   \code{mb()}, \code{nbr()}, \code{nodes()}, \code{parents()},
   \code{children()}, \code{spouses()}, \code{ancestors()}, \code{descendants()},
-  \code{root.nodes()}, \code{leaf.nodes()} and \code{isolated.nodes()} return a
-  vector of character strings.
+  \cr \code{root.nodes()}, \code{leaf.nodes()} and \code{isolated.nodes()}
+  return a vector of character strings.
 
   \code{arcs()}, \code{directed.arcs()}, \code{undirected.arcs()},
-  \code{incoming.arcs()}, \code{outgoing.arcs()}, \code{incident.arcs()}, \cr
-  \code{compelled.arcs()}, \code{reversible.arcs()}, return a matrix of two
-  columns of character strings.
+  \code{incoming.arcs()}, \code{outgoing.arcs()}, \cr \code{incident.arcs()},
+  \code{compelled.arcs()} and \code{reversible.arcs()} return a two-column
+  matrix of character strings.
 
   \code{narcs()} and \code{nnodes()} return the number of arcs and nodes in the
   graph, respectively.
@@ -187,8 +206,8 @@ ntests(x)
 \references{
 
   Chickering DM (1995). "A Transformational Characterization of Equivalent
-    Bayesian Network Structures." \emph{Proceedings of the Eleventh Annual
-    Conference on Uncertainty in Artificial Intelligence}, 87--98.
+    Bayesian Network Structures." \emph{Proceedings of the 11th Conference on
+    Uncertainty in Artificial Intelligence}, 87--98.
 
   Neapolitan RE (2003). \emph{Learning Bayesian Networks}. Prentice Hall.
 
@@ -197,7 +216,7 @@ ntests(x)
 data(learning.test)
 cpdag = pc.stable(learning.test)
 
-##  the Markov blanket of A.
+## the Markov blanket of A.
 mb(cpdag, "A")
 ## the neighbourhood of F.
 nbr(cpdag, "F")
@@ -222,5 +241,7 @@ dag = set.arc(cpdag, "A", "B")
 nparams(dag, learning.test)
 }
 \author{Marco Scutari}
+\seealso{\code{\link{arc operations}}, \code{\link{node operations}},
+  \code{\link{graph utilities}}.}
 \keyword{convenience functions}
 \keyword{graphs}

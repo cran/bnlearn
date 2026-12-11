@@ -3,10 +3,10 @@
 #include "../core/math.functions.h"
 #include "../fitted/fitted.h"
 #include "../include/sampling.h"
-#include "../math/linear.algebra.h"
 #include "../sanitization/data.h"
 #include "predict.h"
 
+/* weighted mean of the particles, skipping missing values. */
 static double posterior_mean(double *x, double *wgt, int n, int *drop,
     bool debugging) {
 
@@ -15,8 +15,8 @@ long double wsum = 0, wtot = 0;
 
   for (k = 0; k < n; k++) {
 
-    /* c_rbn_master() may generate NAs, c_lw_weights() can generate NA and NaNs
-       as well, disregard and print a warning. */
+    /* disregard NAs and NaNs in the generation and the weights, and count
+     * them. */
     if (ISNAN(x[k]) || ISNAN(wgt[k])) {
 
       (*drop)++;
@@ -31,7 +31,7 @@ long double wsum = 0, wtot = 0;
 
   }/*FOR*/
 
-  /* if all weights are zero, the predicted value is NA.*/
+  /* if all weights are zero, the predicted value is NA. */
   if (wtot == 0)
     wsum = NA_REAL;
   else
@@ -50,6 +50,7 @@ long double wsum = 0, wtot = 0;
 
 }/*POSTERIOR_MEAN*/
 
+/* weighted mode of the particles, skipping missing values. */
 static int posterior_mode(int *x, double *wgt, int n, long double *counts,
     char **levels, int nlvls, int *drop, bool debugging) {
 
@@ -59,8 +60,8 @@ int k = 0, max_prob = 0;
 
   for (k = 0; k < n; k++) {
 
-    /* c_rbn_master() may generate NAs, and c_lw_weights() can generate NaNs as
-     * well, disregard and print a warning. */
+    /* disregard NAs and NaNs in the generation and the weights, and count
+     * them. */
     if ((x[k] == NA_INTEGER) || (ISNAN(wgt[k])))
       (*drop)++;
     else
@@ -70,7 +71,7 @@ int k = 0, max_prob = 0;
 
   max_prob = ld_which_max(counts, nlvls);
 
-  /* if all weights are zero, the predicted value is NA.*/
+  /* if all weights are zero, the predicted value is NA. */
   if (counts[max_prob - 1] == 0)
     max_prob = NA_INTEGER;
 
@@ -88,8 +89,7 @@ int k = 0, max_prob = 0;
 
 }/*POSTERIOR_MODE*/
 
-/* predict the values of one or more variables given one or more variables by
- * likelihood weighting. */
+/* predict one or more variables given others by likelihood weighting. */
 void c_mappred(tabular dt, fitted_bn bn, int node_id, bool target_discrete,
     int nlvls, int nev, bool *ev_discrete, void **varptrs, void **evptrs,
     double *wgt, int nsims, long double *lvls_counts, void *pred, void *res,
@@ -98,13 +98,12 @@ void c_mappred(tabular dt, fitted_bn bn, int node_id, bool target_discrete,
 
 int i = 0, j = 0;
 long double lvls_tot = 0;
-tabular cpdist_tab = tabular_from_SEXP(cpdist, 0, 0);
+tabular cpdist_tab = tabular_from_SEXP(cpdist, 0, 0, R_NilValue);
 
   /* iterate over the observations. */
   for (i = 0; i < dt.m.nobs; i++) {
 
-    /* copy the values of the current observation into the evidence: evptrs[]
-     * point into the fixed_node structure that conditions the generation. */
+    /* copy the current observation into the evidence. */
     for (j = 0; j < nev; j++) {
 
       if (ev_discrete[j])
@@ -146,8 +145,7 @@ tabular cpdist_tab = tabular_from_SEXP(cpdist, 0, 0);
       ((int *)res)[i] = posterior_mode((int *)pred, wgt, nsims, lvls_counts,
                           bn.ldists[node_id].d.levels, nlvls, drop, debugging);
 
-      /* compute the posterior probabilities on the right scale, to attach
-       * them to the return value. */
+      /* compute the posterior probabilities for the return value. */
       if (include_prob) {
 
         for (j = 0, lvls_tot = 0; j < nlvls; j++) {

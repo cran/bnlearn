@@ -5,19 +5,45 @@
 #include "../../minimal/data.frame.h"
 #include "../../minimal/strings.h"
 
+/* coefficients and standard errors of a conditional Gaussian node, one
+ * regression for each configuration of its discrete parents. */
 SEXP mixture_gaussian_ols_parameters(SEXP data, SEXP node, SEXP parents,
-    SEXP configs, SEXP keep, SEXP replace_unidentifiable, SEXP missing) {
+    SEXP configs, SEXP keep, SEXP replace_unidentifiable) {
 
 int i = 0, n = 0, *z = NULL, ncol = length(parents), nz = 0;
 double **x = NULL, *y = NULL, *coefs = NULL, *sds = NULL;
+bool incomplete = FALSE;
 SEXP response, coefficients, sd, residuals, fitted, coefnames;
-SEXP data_x, result, confnames, dummy_configs;
+SEXP nodes_in_order, relevant_data, complete, result, confnames, dummy_configs;
+
+  /* subset the data with the node labels in the right order. */
+  PROTECT(nodes_in_order = allocVector(STRSXP, ncol + 1));
+  SET_STRING_ELT(nodes_in_order, 0, STRING_ELT(node, 0));
+  for (i = 0; i < ncol; i++)
+    SET_STRING_ELT(nodes_in_order, i + 1, STRING_ELT(parents, i));
+
+  PROTECT(relevant_data = c_dataframe_column(data, nodes_in_order, FALSE,
+            FALSE));
 
   /* dereference the response variable and the configurations. */
-  PROTECT(response = c_dataframe_column(data, node, TRUE, FALSE));
+  response = VECTOR_ELT(relevant_data, 0);
   y = REAL(response);
   n = length(response);
   z = INTEGER(configs);
+
+  /* skip missing values in continuous columns and configurations. */
+  complete = dataframe_complete_nodes(relevant_data);
+  if (complete != R_NilValue) {
+
+    int *observed = LOGICAL(complete), nobs = length(complete);
+
+    for (i = 0; i < nobs; i++)
+      incomplete = incomplete || !observed[i];
+
+  }/*THEN*/
+
+  for (i = 0; (i < n) && !incomplete; i++)
+    incomplete = (z[i] == NA_INTEGER);
   /* prepare the configuration index names. */
   confnames = getAttrib(configs, R_LevelsSymbol);
   nz = length(confnames);
@@ -32,20 +58,20 @@ SEXP data_x, result, confnames, dummy_configs;
   PROTECT(sd = allocVector(REALSXP, nz));
   setAttrib(sd, R_NamesSymbol, confnames);
   sds = REAL(sd);
-  /* extract the relevant columns and dereference them. */
+  /* dereference the explanatory variables. */
   if (ncol > 0) {
 
-    PROTECT(data_x = c_dataframe_column(data, parents, FALSE, FALSE));
     x = Calloc1D(ncol, sizeof(double *));
     for (i = 0; i < ncol; i++)
-      x[i] = REAL(VECTOR_ELT(data_x, i));
+      x[i] = REAL(VECTOR_ELT(relevant_data, i + 1));
 
   }/*THEN*/
 
   /* allocate and initialize the return value. */
   PROTECT(result = allocVector(VECSXP, 5));
   setAttrib(result, R_NamesSymbol,
-    mkStringVec(5, "coefficients", "sd", "configs", "residuals", "fitted.values"));
+    mkStringVec(5, "coefficients", "sd", "configs", "residuals",
+      "fitted.values"));
 
   if (isTRUE(keep)) {
 
@@ -56,7 +82,7 @@ SEXP data_x, result, confnames, dummy_configs;
     PROTECT(residuals = allocVector(REALSXP, n));
     /* estimate all relevant quantities via least squares. */
     c_cls(x, y, z, n, ncol, nz, REAL(fitted), REAL(residuals), coefs, sds,
-      NULL, isTRUE(missing));
+      NULL, incomplete);
 
   }/*THEN*/
   else {
@@ -70,12 +96,11 @@ SEXP data_x, result, confnames, dummy_configs;
     setAttrib(dummy_configs, R_LevelsSymbol, confnames);
     SET_VECTOR_ELT(result, 2, dummy_configs);
     /* estimate all relevant quantities via least squares. */
-    c_cls(x, y, z, n, ncol, nz, NULL, NULL, coefs, sds, NULL, isTRUE(missing));
+    c_cls(x, y, z, n, ncol, nz, NULL, NULL, coefs, sds, NULL, incomplete);
 
   }/*ELSE*/
 
-  /* replace unidentifiable regression coefficients and the standard error with
-   * zeroes to prevent NAs from propagating. */
+  /* replace unidentifiable coefficients and standard errors with zeroes. */
   if (isTRUE(replace_unidentifiable)) {
 
     for (i = 0; i < (ncol + 1) * nz; i++)
@@ -88,8 +113,7 @@ SEXP data_x, result, confnames, dummy_configs;
 
   }/*THEN*/
 
-  if (ncol > 0)
-    Free1D(x);
+  Free1D(x);
 
   /* save the results and return. */
   SET_VECTOR_ELT(result, 0, coefficients);
@@ -97,7 +121,7 @@ SEXP data_x, result, confnames, dummy_configs;
   SET_VECTOR_ELT(result, 3, residuals);
   SET_VECTOR_ELT(result, 4, fitted);
 
-  UNPROTECT(5 + (ncol > 0) + (isTRUE(keep) ? 2 : 3));
+  UNPROTECT(6 + (isTRUE(keep) ? 2 : 3));
 
   return result;
 

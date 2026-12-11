@@ -29,12 +29,11 @@ SEXP temp, par_data, result, probtab = R_NilValue;
   ld = bn.ldists[node_id];
 
   /* extract the parents of the node from the fitted network... */
-  temp = getListElement(fitted, (char *)node_name);
+  temp = getListElement(fitted, node_name);
   temp = getListElement(temp, "parents");
-  /* ... subset them out of the data (this aligns the columns with the
-   * parameters) and transform them into a tabular. */
+  /* ... subset them from the data, aligned with the parameters. */
   PROTECT(par_data = c_dataframe_column(data, temp, FALSE, FALSE));
-  par_tab = tabular_from_SEXP(par_data, 0, 0);
+  par_tab = tabular_from_SEXP(par_data, 0, 0, R_NilValue);
   nobs = par_tab.m.nobs;
 
   /* allocate the return value. */
@@ -69,8 +68,8 @@ SEXP temp, par_data, result, probtab = R_NilValue;
       if (par_tab.ndcols > 0) {
 
         configs = Calloc1D(nobs, sizeof(int));
-        c_fast_config(par_tab.dcol, nobs, par_tab.ndcols, par_tab.nlvl, configs,
-          &ncfg, 1);
+        c_fast_config(par_tab.dcol, nobs, par_tab.ndcols, par_tab.nlvl,
+          configs, &ncfg, 1);
 
       }/*THEN*/
 
@@ -87,11 +86,10 @@ SEXP temp, par_data, result, probtab = R_NilValue;
 
       int *configs = Calloc1D(nobs, sizeof(int)), ncfg = 0;
 
-      /* collapse the discrete parents into a configuration index (a single
-       * configuration shared by all the observations if there are none). */
+      /* collapse the discrete parents into configurations (one if none). */
       if (par_tab.ndcols > 0)
-        c_fast_config(par_tab.dcol, nobs, par_tab.ndcols, par_tab.nlvl, configs,
-          &ncfg, 1);
+        c_fast_config(par_tab.dcol, nobs, par_tab.ndcols, par_tab.nlvl,
+          configs, &ncfg, 1);
       else
         for (int i = 0; i < nobs; i++)
           configs[i] = 1;
@@ -108,7 +106,8 @@ SEXP temp, par_data, result, probtab = R_NilValue;
     case ZIHPNODE:
     case ZINBNODE:
 
-      c_zero_inflated_predict(ld, type, par_tab, nobs, REAL(result), debugging);
+      c_zero_inflated_predict(ld, type, par_tab, nobs, REAL(result),
+        debugging);
 
       break;
 

@@ -1,5 +1,5 @@
 
-# average discrete nodes whose parameters are organised in a conditional
+# average discrete nodes whose parameters are organized in a conditional
 # probability table.
 average.fitted.dnode = function(node, fitted, weights) {
 
@@ -17,7 +17,7 @@ average.fitted.dnode = function(node, fitted, weights) {
 
 }#AVERAGE.FITTED.DNODE
 
-# average continuous nodes whose parameters are organised in vectors or matrices
+# average continuous nodes whose parameters are organized in vectors or matrices
 # of regression coefficients and standard errors.
 average.fitted.cgnode = function(node, fitted, weights) {
 
@@ -72,24 +72,24 @@ average.fitted.zihpnode = function(node, fitted, weights) {
 average.fitted.zinbnode = function(node, fitted, weights) {
 
   # allocate the vectors of both sets of regression coefficients, zeroed...
-  inflation = succprob = fitted[[1]][[node]]$inflation
-  inflation[] = succprob[] = 0
+  inflation = prsucc = fitted[[1]][[node]]$inflation
+  inflation[] = prsucc[] = 0
   # ... and the number of failures.
   failures = 0
   # add up all parameters, with the respective weights...
   for (i in seq_along(fitted)) {
 
     inflation = inflation + fitted[[i]][[node]]$inflation * weights[i]
-    succprob = succprob + fitted[[i]][[node]]$succprob * weights[i]
+    prsucc = prsucc + fitted[[i]][[node]]$prsucc * weights[i]
     failures = failures + fitted[[i]][[node]]$failures * weights[i]
 
   }#FOR
   # ... and normalize the result.
   inflation = inflation / sum(weights)
-  succprob = succprob / sum(weights)
+  prsucc = prsucc / sum(weights)
   failures = failures / sum(weights)
 
-  return(list(inflation = inflation, succprob = succprob, failures = failures))
+  return(list(inflation = inflation, prsucc = prsucc, failures = failures))
 
 }#AVERAGE.FITTED.ZINBNODE
 
@@ -139,7 +139,7 @@ average.fitted = function(fitted, weights) {
     }#THEN
     else if (is(averaged[[node]], "bn.fit.zinbnode")) {
 
-      averaged[[node]][c("inflation", "succprob", "failures")] =
+      averaged[[node]][c("inflation", "prsucc", "failures")] =
         average.fitted.zinbnode(node = node, fitted = fitted, weights = weights)
 
       # in addition to averaging the parameters, remove the fitted values and

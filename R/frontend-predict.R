@@ -8,7 +8,7 @@ predict.bn.fit = function(object, node, data, cluster, method = "parents", ...,
   # a valid node is needed.
   check.nodes(nodes = node, graph = object, max.nodes = 1)
   # check the prediction method.
-  check.prediction.method(method)
+  method = check.prediction.method(method)
 
   check.logical(debug)
   check.logical(prob)

@@ -11,8 +11,8 @@ static void c_ols0(double *y, int nrow, double *fitted, double *resid,
 int i = 0;
 double mean = c_mean(y, nrow);
 
-  /* the only regression coefficient is the intercept, which is the mean of the
-   * response; the standard error is the standard deviation of the response. */
+  /* the intercept is the mean of the response, the standard error its standard
+   * deviation. */
   if (beta)
     *beta = mean;
   if (sd)
@@ -26,7 +26,7 @@ double mean = c_mean(y, nrow);
 
 }/*C_OLS0*/
 
-/* ordinary least squares with one regression coefficient and complete data. */
+/* ordinary least squares with one regressor and complete data. */
 static void c_ols1(double **x, double *y, int nrow, double *fitted,
     double *resid, double *beta, double *sd) {
 
@@ -36,13 +36,12 @@ long double sse = 0;
 covariance cov = { .dim = 2, .mat = (double[]){ 0, 0, 0, 0 },
                    .u = NULL, .d = NULL, .vt = NULL };
 
-  /* the regression coefficients are computed using the closed form estimators
-   * for simple regression. */
+  /* closed-form simple regression estimates. */
   c_meanvec(m, mean, nrow, 2, 0);
   c_covmat(m, mean, nrow, 2, cov, 0);
 
-  /* the only way for a simple regression to be singular is if the regressor
-   * is constant, so if it is collinear with the intercept. */
+  /* a simple regression is singular only if the regressor is constant, that
+   * is, collinear with the intercept. */
   singular = (fabs(cov.mat[3]) < MACHINE_TOL);
 
   if (singular) {
@@ -147,9 +146,9 @@ covariance cov = { .dim = 2, .mat = (double[]){ 0, 0, 0, 0 },
 
 }/*C_OLS1*/
 
-/* ordinary least squares with two regression coefficients and complete data. */
-static void c_ols2(double **x, double *y, int nrow, double *fitted, double *resid,
-    double *beta, double *sd) {
+/* ordinary least squares with two regressors and complete data. */
+static void c_ols2(double **x, double *y, int nrow, double *fitted,
+    double *resid, double *beta, double *sd) {
 
 int i = 0, singular1 = FALSE, singular2 = FALSE;
 double *m[3] = {y, *x, *(x + 1)}, a = 0, b1 = 0, b2 = 0, den = 0;
@@ -158,9 +157,7 @@ long double sse = 0;
 covariance cov = { .dim = 3, .mat = (double[]){ 0, 0, 0, 0, 0, 0, 0, 0, 0 },
                    .u = NULL, .d = NULL, .vt = NULL };
 
-  /* the regression coefficients are computed using the closed form estimates
-   * for the two-variable regression, which are effectively the same as the
-   * corresponding partial correlation estimates. */
+  /* closed-form estimates for the two-variable regression. */
   c_meanvec(m, mean, nrow, 3, 0);
   c_covmat(m, mean, nrow, 3, cov, 0);
 
@@ -170,7 +167,8 @@ covariance cov = { .dim = 3, .mat = (double[]){ 0, 0, 0, 0, 0, 0, 0, 0, 0 },
    *   3) the two variables are collinear with each other. */
   singular1 = (fabs(cov.mat[4]) < MACHINE_TOL);
   singular2 = (fabs(cov.mat[8]) < MACHINE_TOL) ||
-              (fabs(cov.mat[5]) / sqrt(cov.mat[4] * cov.mat[8]) > 1 - MACHINE_TOL);
+              (fabs(cov.mat[5]) / sqrt(cov.mat[4] * cov.mat[8]) >
+                 1 - MACHINE_TOL);
 
   if (singular1 && !singular2) {
 
@@ -393,8 +391,8 @@ long double mean = 0, rsd = 0;
 
   }/*THEN*/
 
-  /* the only regression coefficient is the intercept, which is the mean of the
-   * response; the standard error is the standard deviation of the response. */
+  /* the intercept is the mean of the response, the standard error its standard
+   * deviation. */
   if (beta)
     *beta = mean;
 
@@ -411,9 +409,9 @@ long double mean = 0, rsd = 0;
 
 }/*C_OLS0_WITH_MISSING*/
 
-/* ordinary least squares with one regression coefficient and missing data. */
-static void c_ols1_with_missing(double **x, double *y, int nrow, double *fitted,
-    double *resid, double *beta, double *sd, int *nobs) {
+/* ordinary least squares with one regressor and missing data. */
+static void c_ols1_with_missing(double **x, double *y, int nrow,
+    double *fitted, double *resid, double *beta, double *sd, int *nobs) {
 
 int i = 0, ncomplete = 0, singular = FALSE;
 double *m[2] = {y, *x}, mean[2] = {0, 0}, a = 0, b = 0;
@@ -422,13 +420,12 @@ bool *missing = NULL;
 covariance cov = { .dim = 2, .mat = (double[]){ 0, 0, 0, 0 },
                    .u = NULL, .d = NULL, .vt = NULL };
 
-  /* the regression coefficients are computed using the closed form estimators
-   * for simple regression. */
+  /* closed-form simple regression estimates. */
   missing = Calloc1D(nrow, sizeof(bool));
   c_covmat_with_missing(m, nrow, 2, NULL, missing, mean, cov.mat, &ncomplete);
 
-  /* the only way for a simple regression to be singular is if the regressor
-   * is constant, so if it is collinear with the intercept. */
+  /* a simple regression is singular only if the regressor is constant, that
+   * is, collinear with the intercept. */
   singular = (fabs(cov.mat[3]) < MACHINE_TOL);
 
   if (singular) {
@@ -564,9 +561,9 @@ covariance cov = { .dim = 2, .mat = (double[]){ 0, 0, 0, 0 },
 
 }/*C_OLS1_WITH_MISSING*/
 
-/* ordinary least squares with two regression coefficients and missing data. */
-static void c_ols2_with_missing(double **x, double *y, int nrow, double *fitted,
-    double *resid, double *beta, double *sd, int *nobs) {
+/* ordinary least squares with two regressors and missing data. */
+static void c_ols2_with_missing(double **x, double *y, int nrow,
+    double *fitted, double *resid, double *beta, double *sd, int *nobs) {
 
 int i = 0, ncomplete = 0, singular1 = FALSE, singular2 = FALSE;
 double *m[3] = {y, *x, *(x + 1)}, a = 0, b1 = 0, b2 = 0, den = 0;
@@ -576,9 +573,7 @@ bool *missing = NULL;
 covariance cov = { .dim = 3, .mat = (double[]){ 0, 0, 0, 0, 0, 0, 0, 0, 0 },
                    .u = NULL, .d = NULL, .vt = NULL };
 
-  /* the regression coefficients are computed using the closed form estimates
-   * for the two-variable regression, which are effectively the same as the
-   * corresponding partial correlation estimates. */
+  /* closed-form estimates for the two-variable regression. */
   missing = Calloc1D(nrow, sizeof(bool));
   c_covmat_with_missing(m, nrow, 3, NULL, missing, mean, cov.mat, &ncomplete);
 
@@ -588,7 +583,8 @@ covariance cov = { .dim = 3, .mat = (double[]){ 0, 0, 0, 0, 0, 0, 0, 0, 0 },
    *   3) the two variables are collinear with each other. */
   singular1 = (fabs(cov.mat[4]) < MACHINE_TOL);
   singular2 = (fabs(cov.mat[8]) < MACHINE_TOL) ||
-              (fabs(cov.mat[5]) / sqrt(cov.mat[4] * cov.mat[8]) > 1 - MACHINE_TOL);
+              (fabs(cov.mat[5]) / sqrt(cov.mat[4] * cov.mat[8]) >
+                 1 - MACHINE_TOL);
 
   if (singular1 && !singular2) {
 
@@ -807,7 +803,7 @@ double *qr = 0, *new_y = 0;
     /* the response is missing. */
     check = !ISNAN(y[i]);
 
-    /* one of the explanatory variables are missing. */
+    /* one of the explanatory variables is missing. */
     for (j = 0; j < ncol; j++)
       check &= !ISNAN(x[j][i]);
 
@@ -826,7 +822,7 @@ double *qr = 0, *new_y = 0;
   /* general case: multiple regression with missing data. */
   c_qr(qr, new_y, ncomplete, ncol + 1, fitted, resid, beta, sd);
 
-  /* rearrange the fitted values and the residuals to match the original data. */
+  /* map the fitted values and the residuals back to the original data. */
   if (fitted) {
 
     for (i = nrow - 1, k = ncomplete - 1; i >= 0; i--) {
@@ -862,14 +858,13 @@ double *qr = 0, *new_y = 0;
 
 }/*C_OLSP_WITH_MISSING*/
 
-/* compute least squares efficiently by special-casing whenever possible. */
+/* ordinary least squares, special-casing small models for speed. */
 void c_ols(double **x, double *y, int nrow, int ncol, double *fitted,
     double *resid, double *beta, double *sd, int *nobs, bool missing) {
 
   if (!missing) {
 
-    /* the number of observations is always equal to the number of rows for
-     * complete data. */
+    /* with complete data, all the observations are used. */
     if (nobs)
       *nobs = nrow;
 

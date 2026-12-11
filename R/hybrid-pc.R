@@ -16,7 +16,7 @@ hybrid.pc.backend = function(data, cluster = NULL, whitelist, blacklist,
     mb[[node]]$mb = fake.markov.blanket(mb, node)
 
   # check neighbourhood sets for consistency.
-  mb = bn.recovery(mb, nodes = nodes, debug = debug)
+  mb = enforce.symmetry(mb, debug = debug)
 
   return(mb)
 
@@ -74,7 +74,7 @@ hybrid.pc.heuristic = function(x, data, nodes, alpha, extra.args = list(),
       mb = c(mb, node)
 
       if (debug)
-        cat("  @", node, "added to the parents and children. (HPC's OR)\n")
+        cat("  @ ", node, " added to the parents and children. (HPC's OR)\n", sep = "")
 
     }#THEN
 
@@ -85,15 +85,15 @@ hybrid.pc.heuristic = function(x, data, nodes, alpha, extra.args = list(),
 }#HYBRID.PC.HEURISTIC
 
 hybrid.pc.nbr.search = function(x, data, nodes, alpha, extra.args = list(),
-    whitelist, blacklist, test, max.sx = ncol(data), debug = FALSE, start =
-    start, looking.for = NULL) {
+    whitelist, blacklist, start, test, max.sx = ncol(data), debug = FALSE,
+    looking.for) {
 
   mb = ia.fdr.markov.blanket(x, data = data, nodes = nodes, alpha = alpha,
          extra.args = extra.args, whitelist = whitelist, blacklist = blacklist,
          start = start, test = test, max.sx = max.sx, debug = debug)
 
   # if the node is not in the markov blanket it cannot be a neighbour either.
-  if (!is.null(looking.for) && (looking.for %!in% mb))
+  if (!missing(looking.for) && (looking.for %notin% mb))
     return(NULL)
 
   pc = hybrid.pc.filter(x, pc.superset = mb, sp.superset = NULL, data = data,
@@ -115,13 +115,13 @@ hybrid.pc.de.pcs = function(x, data, nodes, alpha, extra.args = list(),
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* learning the parents and children superset of", x, ".\n")
+    cat("* learning the parents and children superset of ", x, ".\n", sep = "")
 
   }#THEN
 
   if (debug)
     cat("  * nodes to be tested for inclusion: '",
-        nodes[nodes %!in% x], "'.\n")
+        paste(nodes[nodes %notin% x], collapse = " "), "'.\n", sep = "")
 
   # all nodes are candidates initially, except for those whose status is already
   # determined (from whitelist and blacklist).
@@ -143,7 +143,7 @@ hybrid.pc.de.pcs = function(x, data, nodes, alpha, extra.args = list(),
 
       cat("  * nodes that are still candidates for inclusion.\n")
       sapply(to.keep,
-        function(x) {  cat("    >", x, "has p-value", association[x], ".\n")})
+        function(x) {  cat("    > ", x, " has p-value ", association[x], ".\n", sep = "")})
 
     }#THEN
 
@@ -151,7 +151,7 @@ hybrid.pc.de.pcs = function(x, data, nodes, alpha, extra.args = list(),
 
       cat("  * nodes that will be disregarded from now on.\n")
       sapply(to.drop,
-        function(x) {  cat("    >", x, "has p-value", association[x], ".\n")})
+        function(x) {  cat("    > ", x, " has p-value ", association[x], ".\n", sep = "")})
 
     }#THEN
 
@@ -164,7 +164,7 @@ hybrid.pc.de.pcs = function(x, data, nodes, alpha, extra.args = list(),
   fixed = whitelisted
 
   if (debug)
-    cat("  * nodes to be tested for exclusion: '", to.check, "'.\n")
+    cat("  * nodes to be tested for exclusion: '", paste(to.check, collapse = " "), "'.\n", sep = "")
 
   pvalues = structure(c(rep(0, length(fixed)), pvalues),
               names = c(fixed, names(pvalues)))
@@ -215,9 +215,9 @@ hybrid.pc.de.sps = function(x, data, nodes, pc.superset, dsep.set, alpha,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* learning the spouses superset of", x, ".\n")
-    cat("  * nodes still to be tested for inclusion:",
-      nodes[nodes %!in% c(x, pc.superset)], "\n")
+    cat("* learning the spouses superset of ", x, ".\n", sep = "")
+    cat("  * nodes still to be tested for inclusion: ",
+      paste(nodes[nodes %notin% c(x, pc.superset)], collapse = " "), "\n", sep = "")
 
   }#THEN
 
@@ -240,22 +240,17 @@ hybrid.pc.de.sps = function(x, data, nodes, pc.superset, dsep.set, alpha,
         next
 
       if (debug)
-        cat("  > checking node", y, "for inclusion.\n")
+        cat("  > checking node ", y, " for inclusion.\n", sep = "")
 
       a = indep.test(x = x, y = y, sx = c(dsep.set[[y]], cpc), data = data,
-            test = test, extra.args = extra.args, alpha = alpha)
-
-      if (debug)
-        cat("    > node", x, "is",
-          ifelse(a > alpha, "independent from", "dependent on"), y, "given",
-          c(dsep.set[[y]], cpc), " ( p-value:", a, ").\n")
+            test = test, extra.args = extra.args, alpha = alpha, debug = debug)
 
       if (a <= alpha) {
 
         pvalues[y] = a
 
         if (debug)
-          cat("    @ node", y, "added to the spouses superset.\n")
+          cat("    @ node ", y, " added to the spouses superset.\n", sep = "")
 
       }#THEN
 
@@ -274,7 +269,7 @@ hybrid.pc.de.sps = function(x, data, nodes, pc.superset, dsep.set, alpha,
         next
 
       if (debug)
-        cat("  > checking node", y, "for removal.\n")
+        cat("  > checking node ", y, " for removal.\n", sep = "")
 
       a = allsubs.test(x = x, y = y, sx = sx, fixed = cpc, data = data,
             test = test, extra.args = extra.args, alpha = alpha, min = 1,
@@ -285,7 +280,7 @@ hybrid.pc.de.sps = function(x, data, nodes, pc.superset, dsep.set, alpha,
         pvalues = pvalues[names(pvalues) != y]
 
         if (debug)
-          cat("    @ node", y, "removed from the spouses superset.\n")
+          cat("    @ node ", y, " removed from the spouses superset.\n", sep = "")
 
       }#THEN
 
@@ -313,11 +308,11 @@ hybrid.pc.filter = function(x, pc.superset, sp.superset, data, alpha,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* filtering parents and children of", x, ".\n")
-    cat("  * blacklisted nodes: '", blacklisted, "'\n")
-    cat("  * whitelisted nodes: '", whitelisted, "'\n")
-    cat("  * starting with neighbourhood superset: '", pc.superset, "'\n")
-    cat("  * with spouses superset: '", sp.superset, "'\n")
+    cat("* filtering parents and children of ", x, ".\n", sep = "")
+    cat("  * blacklisted nodes: '", paste(blacklisted, collapse = " "), "'\n", sep = "")
+    cat("  * whitelisted nodes: '", paste(whitelisted, collapse = " "), "'\n", sep = "")
+    cat("  * starting with neighbourhood superset: '", paste(pc.superset, collapse = " "), "'\n", sep = "")
+    cat("  * with spouses superset: '", paste(sp.superset, collapse = " "), "'\n", sep = "")
 
   }#THEN
 

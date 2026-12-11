@@ -8,10 +8,9 @@
 #include "../../minimal/data.frame.h"
 #include "../predict.h"
 
-/* predict the values of one or more variables given one or more variables by
- * maximum a posteriori (MAP). */
-SEXP predict_map_lw(SEXP node, SEXP fitted, SEXP data, SEXP n, SEXP from, SEXP prob,
-    SEXP debug) {
+/* predict one or more variables given others by maximum a posteriori. */
+SEXP predict_map_lw(SEXP node, SEXP fitted, SEXP data, SEXP n, SEXP from,
+    SEXP prob, SEXP debug) {
 
 int j = 0, nobs = 0, nev = 0, nlvls = 0, drop = 0;
 int node_id = 0, nsims = INT(n);
@@ -25,10 +24,9 @@ long double *lvls_counts = NULL;
 bool debugging = isTRUE(debug), include_prob = isTRUE(prob);
 bool target_discrete = FALSE;
 fitted_bn bn = fitted_network_from_SEXP(fitted);
-tabular dt = tabular_from_SEXP(data, 0, 0);
+tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
 
-  /* find the index of the target node in the fitted network, and whether it is
-   * a discrete node. */
+  /* find the target node in the network, and whether it is discrete. */
   for (node_id = 0; node_id < bn.nnodes; node_id++)
     if (strcmp(bn.labels[node_id], CHAR(STRING_ELT(node, 0))) == 0)
       break;
@@ -38,12 +36,11 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
   /* extract the names of the variables in the data. */
   colnames = getAttrib(data, R_NamesSymbol);
 
-  /* remove the name of the variable to predict. */
+  /* count the evidence variables. */
   nev = length(from);
   PROTECT(evmatch = match(colnames, from, 0));
 
-  /* cache, for each evidence variable, whether it is discrete and a pointer to
-   * its column in the unified data table. */
+  /* cache the type and the column of each evidence variable. */
   ev_discrete = Calloc1D(nev, sizeof(bool));
   varptrs = (void **) Calloc1D(nev, sizeof(void *));
   for (j = 0; j < nev; j++) {
@@ -62,19 +59,19 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
   PROTECT(evidence = allocVector(VECSXP, nev));
   setAttrib(evidence, R_NamesSymbol, from);
 
-  /* cache pointers to the elements of the evidence .*/
+  /* cache pointers to the elements of the evidence. */
   evptrs = (void **) Calloc1D(nev, sizeof(void *));
 
   for (j = 0; j < nev; j++) {
 
     PROTECT(temp = allocVector(ev_discrete[j] ? INTSXP : REALSXP, 1));
-    evptrs[j] = DATAPTR(temp);
+    evptrs[j] = DPTR(temp);
     SET_VECTOR_ELT(evidence, j, temp);
     UNPROTECT(1);
 
   }/*FOR*/
 
-  /* convert the evidence and point evptrs into the the evidence. */
+  /* convert the evidence and point evptrs into the evidence. */
   fixed = evidence_from_SEXP(evidence, bn);
   for (j = 0; j < nev; j++) {
 
@@ -91,12 +88,11 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
 
   /* allocate the return value. */
   PROTECT(result = fitnode2df(fitted, STRING_ELT(node, 0), nobs));
-  res = DATAPTR(result);
+  res = DPTR(result);
 
   if (target_discrete) {
 
-    /* for discrete variables, allocate scratch space for levels' frequencies
-     * and for the prediction probabilities (if needed). */
+    /* discrete variables: allocate the frequencies and probabilities. */
     lvls = getAttrib(result, R_LevelsSymbol);
     nlvls = bn.ldists[node_id].d.dims[0];
     lvls_counts = Calloc1D(nlvls, sizeof(long double));
@@ -120,23 +116,22 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
   /* allocate the weights. */
   wgt = Calloc1D(nsims, sizeof(double));
 
-  /* allocate sratch space for the random samplings. */
+  /* allocate scratch space for the random samplings. */
   PROTECT(cpdist = fit2df(fitted, nsims));
-  predicted = getListElement(cpdist, (char *)CHAR(STRING_ELT(node, 0)));
-  pred = DATAPTR(predicted);
+  predicted = getListElement(cpdist, CHAR(STRING_ELT(node, 0)));
+  pred = DPTR(predicted);
 
   /* run the predictions on the bnlearn data structures. */
   c_mappred(dt, bn, node_id, target_discrete, nlvls, nev, ev_discrete, varptrs,
     evptrs, wgt, nsims, lvls_counts, pred, res, pt, include_prob, &drop,
     debugging, fitted, cpdist, from, fixed);
 
-  /* deallocate here to avoid leaking memory if warnings are errors. */
+  /* free memory here, in case warnings are errors. */
   Free1D(ev_discrete);
   Free1D(varptrs);
   Free1D(evptrs);
   Free1D(wgt);
-  if (target_discrete)
-    Free1D(lvls_counts);
+  Free1D(lvls_counts);
   FreeTAB(dt);
   FreeEvidence(fixed, bn.nnodes);
   FreeFittedBN(bn);
@@ -146,7 +141,7 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
 
   if (include_prob) {
 
-    /* set the levels of the taregt variable as rownames. */
+    /* set the levels of the target variable as rownames. */
     setDimNames(probtab, lvls, R_NilValue);
     /* add the posterior probabilities to the return value. */
     setAttrib(result, BN_ProbSymbol, probtab);

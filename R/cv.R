@@ -1,5 +1,5 @@
 
-crossvalidation = function(data, bn, loss = NULL, k = 10,
+crossvalidation = function(data, bn, loss, k = 10,
     m = ceiling(nrow(data)/10), folds, algorithm.args, loss.args, fit,
     fit.args, method, cluster = NULL, debug = FALSE) {
 

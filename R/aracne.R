@@ -26,7 +26,6 @@ aracne.backend = function(data, estimator, whitelist, blacklist, debug = FALSE) 
         estimator = estimator,
         whitelist = whitelist,
         blacklist = blacklist,
-        complete = attr(data, "metadata")$complete.nodes,
         debug = debug)
 
 }#ARACNE.BACKEND

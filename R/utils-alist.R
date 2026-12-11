@@ -1,12 +1,11 @@
 
 # convert a set of arcs to a (real) edge list.
-arcs2alist = function(arcs, nodes, weights = NULL, nid = TRUE, sublist = TRUE,
+arcs2alist = function(arcs, nodes, nid = TRUE, sublist = TRUE,
     parents = FALSE) {
 
   .Call(call_arcs2alist,
         arcs = arcs,
         nodes = nodes,
-        weights = weights,
         nid = nid,
         sublist = sublist,
         parents = parents)

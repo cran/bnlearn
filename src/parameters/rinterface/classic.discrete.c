@@ -3,8 +3,10 @@
 #include "../../minimal/table.h"
 #include "../parameters.h"
 
+/* conditional probability table of a discrete node, maximum likelihood or
+ * Bayesian. */
 SEXP classic_discrete_parameters(SEXP data, SEXP node, SEXP parents, SEXP iss,
-    SEXP replace_unidentifiable, SEXP missing) {
+    SEXP replace_unidentifiable) {
 
 double *cpt = 0, alpha = 0;
 bool replace = isTRUE(replace_unidentifiable);
@@ -16,17 +18,17 @@ SEXP nodes_in_order, relevant_data, counts, cptable;
   for (int i = 0; i < length(parents); i++)
     SET_STRING_ELT(nodes_in_order, i + 1, STRING_ELT(parents, i));
 
-  PROTECT(relevant_data = c_dataframe_column(data, nodes_in_order, FALSE, TRUE));
+  PROTECT(relevant_data = c_dataframe_column(data, nodes_in_order, FALSE,
+            TRUE));
 
-  /* implement the maximum likelihood estimator as a particular case of the
-   * posterior estimator with prior mass equal to zero. */
+  /* maximum likelihood is the posterior estimator with zero prior mass. */
   if (iss == R_NilValue)
     alpha = 0;
   else
     alpha = NUM(iss);
 
   /* compute the counts that are the sufficient statistic. */
-  PROTECT(counts = minimal_table(relevant_data, missing));
+  PROTECT(counts = minimal_table(relevant_data));
 
   /* prepare the conditional probability table... */
   PROTECT(cptable = allocVector(REALSXP, length(counts)));

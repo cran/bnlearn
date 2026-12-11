@@ -1,6 +1,7 @@
 #include "../../include/rcore.h"
 #include "../tests.h"
 
+/* degrees of freedom of an unconditional discrete test. */
 double discrete_df(test_e test, int *ni, int llx, int *nj, int lly) {
 
 int i = 0, j = 0, alx = 0, aly = 0;
@@ -12,12 +13,10 @@ double df = 0;
     case MI:
     case MI_SH:
     case X2:
-      df = (llx - 1) * (lly - 1);
+      df = (double)(llx - 1) * (lly - 1);
       break;
 
-    /* adjust degrees of freedom: zeroes are considered structural if they
-     * are part of a column or a row with a zero marginal, the rest are
-     * considered sampling zeros. */
+    /* adjust the degrees of freedom for structural zeros. */
     case MI_ADF:
     case X2_ADF:
       for (i = 0; i < llx; i++)
@@ -42,7 +41,9 @@ double df = 0;
 
 }/*DISCRETE_DF*/
 
-double discrete_cdf(test_e test, int **ni, int llx, int **nj, int lly, int llz) {
+/* degrees of freedom of a conditional discrete test. */
+double discrete_cdf(test_e test, int **ni, int llx, int **nj, int lly,
+    int llz) {
 
 int i = 0, j = 0, k = 0, alx = 0, aly = 0;
 double df = 0;
@@ -53,12 +54,10 @@ double df = 0;
     case MI:
     case MI_SH:
     case X2:
-      df = (llx - 1) * (lly - 1) * llz;
+      df = (double)(llx - 1) * (lly - 1) * llz;
       break;
 
-    /* adjust degrees of freedom: zeroes are considered structural if they
-     * are part of a column or a row with a zero marginal, the rest are
-     * considered sampling zeros. */
+    /* adjust the degrees of freedom for structural zeros. */
     case MI_ADF:
     case X2_ADF:
       for (k = 0; k < llz; k++) {

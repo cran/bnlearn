@@ -13,6 +13,7 @@ impute = function(object, data, cluster, method, ..., strict = TRUE,
   check.fit.vs.data(object, data)
   # check the imputation method.
   method = check.imputation.method(method, data)
+  check.imputation.method.vs.fit(method, object)
   # check the extra arguments passed to the imputation methods.
   extra.args = check.imputation.extra.args(method, list(...))
 
@@ -57,7 +58,7 @@ impute = function(object, data, cluster, method, ..., strict = TRUE,
 # structural expectation-maximization.
 structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
     fit.args = list(), impute, impute.args = list(), return.all = FALSE,
-    start = NULL, max.iter = 5, debug = FALSE) {
+    start, max.iter = 5, debug = FALSE) {
 
   ntests = 0
 
@@ -68,7 +69,8 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
   # if the data contains latent variables, the network used to perform the
   # imputation in the first iteration must already have parameters because we
   # cannot estimate them from the data themselves in a meaningful way.
-  if (any(attr(x, "metadata")$latent.nodes) && !is(start, "bn.fit"))
+  if (any(attr(x, "metadata")$latent.nodes) &&
+      (missing(start) || !is(start, "bn.fit")))
     stop("the data contain latent variables, so the 'start' argument must be a 'bn.fit' object.")
 
   # check the max.iter argument.
@@ -79,6 +81,7 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
 
   # check the arguments used for structure learning as in rsmax2().
   check.learning.algorithm(algorithm = maximize, class = "score")
+  maximize.args = check.args.list(maximize.args, argname = "maximize.args")
 
   critical.arguments = c("data", "algorithm", "start", "debug")
   check.unused.args(intersect(critical.arguments, names(maximize.args)),
@@ -88,15 +91,17 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
 
   # check the arguments used for parameter learning as in bn.cv().
   fit = check.fitting.method(method = fit, data = x)
+  fit.args = check.args.list(fit.args, argname = "fit.args")
   fit.args = check.fitting.args(method = fit, network = NULL, data = x,
                extra.args = fit.args)
 
   # check the arguments used for imputations.
   impute = check.imputation.method(impute, x)
+  impute.args = check.args.list(impute.args, argname = "impute.args")
   impute.args = check.imputation.extra.args(impute, impute.args)
 
   # if there is no preseeded network, use an empty one.
-  if (is.null(start)) {
+  if (missing(start) || is.null(start)) {
 
     dag = empty.graph(nodes = names(x))
     fitted = bn.fit.backend(dag, data = x, method = fit, extra.args = fit.args)
@@ -128,6 +133,9 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
     }#THEN
 
   }#ELSE
+
+  # check that the imputation method supports the type of the network.
+  check.imputation.method.vs.fit(impute, fitted)
 
   if (!identifiable(fitted))
     stop("the 'start' network is singular or has unidentifiable parameters.")
@@ -176,7 +184,7 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
 
       cat("----------------------------------------------------------------\n")
       cat("* fitted parameters:\n")
-      print(fitted)
+      print(fitted.new)
 
     }#THEN
 
@@ -200,6 +208,9 @@ structural.em = function(x, maximize = "hc", maximize.args = list(), fit,
   dag$learning$fit = fit
   dag$learning$fit.args = fit.args
   dag$learning$ntests = ntests
+
+  # ensure that the attribute with the metadata set by check.data() is removed.
+  attr(complete, "metadata") = NULL
 
   if (return.all)
     invisible(list(dag = dag, imputed = complete, fitted = fitted))

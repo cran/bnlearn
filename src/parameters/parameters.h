@@ -1,10 +1,7 @@
 #ifndef PARAMETER_LEARNING_HEADER
 #define PARAMETER_LEARNING_HEADER
 
-#include "../math/linear.algebra.h"
-
-/* enum for the parameter estimators, to be matched from the label string passed
- * down from R (the available.fits vector in R/globals.R). */
+/* enum for the parameter estimators. */
 typedef enum {
   ENOEST      =  0, /* error code, no such estimator. */
 
@@ -29,16 +26,25 @@ typedef enum {
 
 estimator_e estimator_to_enum(const char *label);
 
-/* bit-field tracking all possible errors in the hierarchical Dirichlet
- * parameter estimation. */
+/* matrix with elements stored in column-major order. */
 typedef struct {
 
-  unsigned int outer_em_convergence_fail  : 1;
-  unsigned int kappa_tau_convergence_fail : 1;
-  unsigned int tau_convergence_fail       : 1;
-  unsigned int tau_is_zero                : 1;
-  unsigned int kappa_convergence_fail     : 1;
-  unsigned int padding                    : 3;  /* pad to 1 byte. */
+  int nrows;  /* first dimension. */
+  int ncols;  /* second dimension. */
+  int *el;    /* matrix elements, in column-major order. */
+
+} cmcmap;
+
+/* error bit-field for the hierarchical Dirichlet parameter estimation, which
+ * flags possible convergence failures. */
+typedef struct {
+
+  unsigned char outer_em_convergence_fail  : 1;  /* EM outer loop. */
+  unsigned char kappa_tau_convergence_fail : 1;  /* kappa, tau Newton step. */
+  unsigned char tau_convergence_fail       : 1;  /* tau Newton step. */
+  unsigned char tau_is_zero                : 1;  /* tau hit zero, restart. */
+  unsigned char kappa_convergence_fail     : 1;  /* kappa Newton step. */
+  unsigned char padding                    : 3;  /* pad to 1 byte. */
 
 } hdstatus;
 

@@ -4,29 +4,29 @@ match.arcs.and.strengths = function(arcs, nodes, strengths, keep = FALSE) {
   if (nrow(strengths) < nrow(arcs))
     stop("insufficient number of strength coefficients.")
 
-  a_hash = interaction(arcs[, "from"], arcs[, "to"])
-  s_hash = interaction(strengths[, "from"], strengths[, "to"])
+  a.hash = interaction(arcs[, "from"], arcs[, "to"])
+  s.hash = interaction(strengths[, "from"], strengths[, "to"])
 
   if (keep) {
 
-    s = strengths[match(a_hash, s_hash), , drop = FALSE]
+    s = strengths[match(a.hash, s.hash), , drop = FALSE]
     coef = s$strength
 
   }#THEN
   else {
 
-    s = strengths[match(a_hash, s_hash), "strength"]
+    s = strengths[match(a.hash, s.hash), "strength"]
     coef = s
 
   }#ELSE
 
   if (any(is.na(coef))) {
 
-    missing = apply(arcs[is.na(coef), , drop = FALSE], 1,
+    unmatched = apply(arcs[is.na(coef), , drop = FALSE], 1,
                 function(x) { paste(" (", x[1], ", ", x[2], ")", sep = "")  })
 
-    stop("the following arcs do not have a corresponding strength coefficients:",
-      missing, ".")
+    stop("the following arcs do not have corresponding strength coefficients:",
+      unmatched, ".")
 
   }#THEN
 
@@ -35,14 +35,14 @@ match.arcs.and.strengths = function(arcs, nodes, strengths, keep = FALSE) {
 }#MATCH.ARCS.AND.STRENGTHS
 
 # convert an arc strength object to the corresponding line widths for plotting.
-strength2lwd = function(strength, threshold, cutpoints, method, arcs = NULL,
+strength2lwd = function(strength, threshold, cutpoints, method, arcs,
     debug = FALSE) {
 
   if (debug) {
 
     cat("* using threshold:", threshold, "\n")
     cat("* reported arc strength are:\n")
-    if (!is.null(arcs))
+    if (!missing(arcs))
       print(data.frame(arcs, strength))
     else
       print(strength)

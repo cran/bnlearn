@@ -23,7 +23,7 @@ modelstring.backend = function(x) {
 
 # create an object of class 'bn' from a model formula.
 # (ported from the deal package)
-model2network.backend = function(modelstring, node.order = NULL, debug = FALSE) {
+model2network.backend = function(modelstring, node.order, debug = FALSE) {
 
   if (debug)
     cat("* processing model string:\n ", modelstring, "\n")
@@ -67,8 +67,14 @@ model2network.backend = function(modelstring, node.order = NULL, debug = FALSE) 
 
   }#FOR
 
+  # each node should be defined exactly once.
+  repeated = unique(node.set[duplicated(node.set)])
+
+  if (length(repeated) > 0)
+    stop("duplicated node(s) ", sQuote(repeated), ".")
+
   # create an empty network structure.
-  if (is.null(node.order)) {
+  if (missing(node.order) || is.null(node.order)) {
 
     res = empty.graph.backend(node.set)
 
@@ -85,17 +91,33 @@ model2network.backend = function(modelstring, node.order = NULL, debug = FALSE) 
 
   # collate and update the arcs of the network.
   res$arcs = do.call(rbind, arcs)
+
+  # all the parents should be defined as nodes in their own right.
+  undefined = setdiff(as.vector(res$arcs), node.set)
+
+  if (length(undefined) > 0)
+    stop("undefined parent node(s) ", sQuote(undefined), ".")
+
   # then check the arcs.
-  check.arcs(res$arcs, nodes = node.set)
+  res$arcs = check.arcs(res$arcs, nodes = node.set)
+
+  # both directions of an arc would be taken as an undirected arc.
+  both = which.undirected(res$arcs, nodes = node.set) &
+           (res$arcs[, "from"] < res$arcs[, "to"])
+
+  if (any(both))
+    stop("nodes cannot be parents of each other in a model string: ",
+      arcs.to.string(res$arcs[both, , drop = FALSE], sep = " and "), ".")
+
   # check whether the network is acyclic.
-  if (!is.acyclic(nodes = node.set, arcs = res$arcs, debug = debug))
-    stop("the specified network contains cycles.")
-  # check whether the network is completely directed.
-  if (!is.completely.directed(res))
-    stop("the graph is only partially directed.")
+  in.cycles = is.acyclic(nodes = node.set, arcs = res$arcs,
+                return.nodes = TRUE, debug = debug)
+
+  if (length(in.cycles) > 0)
+    stop("the network contains cycles among node(s) ", sQuote(in.cycles), ".")
 
   # update the precomputed information on the network structure.
-  if (is.null(node.order))
+  if (missing(node.order) || is.null(node.order))
     res$nodes = cache.structure(sort(node.set), arcs = res$arcs, debug = debug)
   else
     res$nodes = cache.structure(node.order, arcs = res$arcs, debug = debug)

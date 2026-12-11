@@ -14,8 +14,7 @@ is.listed = function(set, arc, either = FALSE, both = FALSE) {
         arc = as.character(arc),
         set = as.character(set),
         either = either,
-        both = both,
-        debug = FALSE)
+        both = both)
 
 }#IS.LISTED
 
@@ -215,12 +214,53 @@ which.listed = function(arcs, list, either = FALSE, both = FALSE) {
 # specified by the labels.
 arcs.unique = function(arcs, nodes, warn = FALSE) {
 
+  # name the arcs that are about to be removed.
+  if (warn && any(duplicated(arcs)))
+    warning("removed duplicate arc(s): ",
+      arcs.to.string(unique(arcs[duplicated(arcs), , drop = FALSE])), ".")
+
   .Call(call_unique_arcs,
         arcs = arcs,
-        nodes = nodes,
-        warn = warn)
+        nodes = nodes)
 
 }#ARCS.UNIQUE
+
+# format a set of arcs for use in warnings and error messages.
+arcs.to.string = function(arcs, sep = " -> ") {
+
+  paste(paste(arcs[, 1], arcs[, 2], sep = sep), collapse = ", ")
+
+}#ARCS.TO.STRING
+
+# drop the arcs in the whitelist and the blacklist that the network contradicts.
+drop.contradicted.arcs = function(learning, arcs) {
+
+  diff = check.arcs.vs.lists(arcs, whitelist = learning$whitelist,
+           blacklist = learning$blacklist)
+
+  # whitelisted arcs that are missing from the network.
+  if (any(diff$whitelist))
+    learning$whitelist = learning$whitelist[!diff$whitelist, , drop = FALSE]
+
+  # blacklisted arcs that are present in the network.
+  if (any(diff$blacklist)) {
+
+    present = arcs[diff$blacklist, , drop = FALSE]
+    learning$blacklist =
+      learning$blacklist[!which.listed(learning$blacklist, present), ,
+        drop = FALSE]
+
+  }#THEN
+
+  # an empty list is stored as NULL, like in structure learning.
+  if (!is.null(learning$whitelist) && (nrow(learning$whitelist) == 0))
+    learning["whitelist"] = list(NULL)
+  if (!is.null(learning$blacklist) && (nrow(learning$blacklist) == 0))
+    learning["blacklist"] = list(NULL)
+
+  return(learning)
+
+}#DROP.CONTRADICTED.ARCS
 
 # rbind-like function for arc sets.
 arcs.rbind = function(matrix1, matrix2, reverse2 = FALSE) {

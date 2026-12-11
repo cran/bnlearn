@@ -1,7 +1,6 @@
 
-# common steps in constraint-based structure learning: infer arc orientation
-# from the skeleton and the data.
-learn.arc.directions = function(data, cluster = NULL, local.structure,
+# infer arc orientations from the skeleton and the data.
+learn.arc.directions = function(data, local.structure,
     whitelist, blacklist, test, alpha, extra.args = list(), max.sx = ncol(data),
     debug = FALSE) {
 
@@ -14,8 +13,7 @@ learn.arc.directions = function(data, cluster = NULL, local.structure,
   to.keep = apply(arcs, 1, function(x){ !is.blacklisted(blacklist, x) })
   arcs = arcs[to.keep, , drop = FALSE]
 
-  # 3. [Orient Edges]
-  # 3.1 detect v-structures.
+  # detect v-structures...
   vs = do.call("rbind",
          vstruct.detect(nodes = nodes, arcs = arcs, mb = local.structure,
            data = data, alpha = alpha, extra.args = extra.args, test = test,
@@ -24,14 +22,14 @@ learn.arc.directions = function(data, cluster = NULL, local.structure,
 
   if (!is.null(vs)) {
 
-    # 3.2 sort them in p-value order.
-    vs = vs[order(vs[,"max_a"], decreasing = FALSE),]
-    # 3.3 apply.
+    # ... sort them in p-value order....
+    vs = vs[order(vs[,"max.pvalue"], decreasing = FALSE),]
+    # .. apply them...
     arcs = vstruct.apply(arcs = arcs, vs = vs, nodes = nodes, debug = debug)
 
   }#THEN
 
-  # 4. propagate directions.
+  # ... and finally propagate directions to compelled arcs.
   pdag = list(learning = list(whitelist = whitelist, blacklist = blacklist),
               nodes = structure(rep(0, length(nodes)), names = nodes),
               arcs = arcs)
@@ -87,7 +85,7 @@ neighbour = function(target, mb, data, alpha, extra.args = list(),
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* learning neighbourhood of", target, ".\n")
+    cat("* learning neighbourhood of ", target, ".\n", sep = "")
     cat("  * blacklisted nodes: '", blacklisted, "'\n")
     cat("  * whitelisted nodes: '", whitelisted, "'\n")
     cat("  * starting with neighbourhood: '", candidate.neighbours, "'\n")
@@ -98,7 +96,7 @@ neighbour = function(target, mb, data, alpha, extra.args = list(),
   if (length(candidate.neighbours) <= 1)
     return(list(mb = mb[[target]], nbr = candidate.neighbours))
 
-  # do not even try to remove whitelisted nodes; on the other hand.
+  # do not even try to remove whitelisted nodes.
   for (y in setdiff(candidate.neighbours, whitelisted)) {
 
     if (debug)
@@ -141,7 +139,7 @@ vstruct.detect = function(nodes, arcs, mb, data, alpha, extra.args = list(),
     if (debug) {
 
       cat("----------------------------------------------------------------\n")
-      cat("* v-structures centered on", x, ".\n")
+      cat("* v-structures centered on ", x, ".\n", sep = "")
 
     }#THEN
 
@@ -173,22 +171,19 @@ vstruct.detect = function(nodes, arcs, mb, data, alpha, extra.args = list(),
       else
         blacklisted.arc = is.listed(blacklist, c(y, z), both = TRUE)
 
-      # if d-separating sets have been saved during the first part of structure
-      # learning, it is possible to detect v-structures without additional tests;
-      # if not (because of the algorithm or because of blacklists) we need to
-      # test all possible subsets of the intersection of the markov blankets.
+      # if d-separating sets are not available, learn them with more tests.
       if (!is.null(dsep.set) && !blacklisted.arc) {
 
         el = dsep.set[[which(sapply(dsep.set, function(x) setequal(x$arc, c(y, z))))]]
 
         # an unshielded triplet is a v-structure if and only if the central node
         # (x) is not part of the d-separating set of the other nodes (y and z).
-        if (x %!in% el$dsep.set) {
+        if (x %notin% el$dsep.set) {
 
           if (debug)
             cat("    @ detected v-structure", y, "->", x, "<-", z, "from d-separating set.\n")
 
-          vs = rbind(vs, data.frame(max_a = el$p.value, y, x, z))
+          vs = rbind(vs, data.frame(max.pvalue = el$p.value, y, x, z))
 
         }#THEN
 
@@ -212,7 +207,7 @@ vstruct.detect = function(nodes, arcs, mb, data, alpha, extra.args = list(),
           if (debug)
             cat("    @ detected v-structure", y, "->", x, "<-", z, "\n")
 
-          vs = rbind(vs, data.frame(max_a = a["max.p.value"], y, x, z))
+          vs = rbind(vs, data.frame(max.pvalue = a["max.p.value"], y, x, z))
 
         }#THEN
 
@@ -240,13 +235,13 @@ vstruct.apply = function(arcs, vs, nodes, debug = FALSE) {
     x = vs[i, "x"]
     y = vs[i, "y"]
     z = vs[i, "z"]
-    max_a = vs[i, "max_a"]
+    max.pvalue = vs[i, "max.pvalue"]
 
     # check whether the network already includes conflicting v-structures.
     if (!(is.listed(arcs, c(y, x)) && is.listed(arcs, c(z, x)))) {
 
       if (debug)
-        cat("* not applying v-structure", y, "->", x, "<-", z, "(", max_a, ")\n")
+        cat("* not applying v-structure", y, "->", x, "<-", z, "(", max.pvalue, ")\n")
 
       warning("vstructure ", y, " -> ", x, " <- ", z, " is not applicable, ",
         "because one or both arcs are oriented in the opposite direction.")
@@ -263,7 +258,7 @@ vstruct.apply = function(arcs, vs, nodes, debug = FALSE) {
     if (!is.acyclic(temp, nodes, directed = TRUE)) {
 
       if (debug)
-        cat("* not applying v-structure", y, "->", x, "<-", z, "(", max_a, ")\n")
+        cat("* not applying v-structure", y, "->", x, "<-", z, "(", max.pvalue, ")\n")
 
       warning("vstructure ", y, " -> ", x, " <- ", z, " is not applicable, ",
         "because one or both arcs introduce cycles in the graph.")
@@ -273,7 +268,7 @@ vstruct.apply = function(arcs, vs, nodes, debug = FALSE) {
     }#THEN
 
     if (debug)
-      cat("* applying v-structure", y, "->", x, "<-", z, "(", max_a, ")\n")
+      cat("* applying v-structure", y, "->", x, "<-", z, "(", max.pvalue, ")\n")
 
     # save the updated arc set.
     arcs = temp
@@ -284,43 +279,83 @@ vstruct.apply = function(arcs, vs, nodes, debug = FALSE) {
 
 }#VSTRUCT.APPLY
 
-# emergency measures for markov blanket and neighbourhood recovery.
-bn.recovery = function(bn, nodes, filter = "AND", mb = FALSE, debug = FALSE) {
+# check markov blanket / neighbourhood sets for symmetry, and repair them.
+enforce.symmetry = function(bn, mb = FALSE, debug = FALSE) {
 
-  .Call(call_bn_recovery,
-        bn = bn,
-        mb = mb,
-        filter = match(filter, c("OR", "AND")),
-        debug = debug)
+  nodes = names(bn)
+  n = length(nodes)
 
-}#BN.RECOVERY
+  if (mb)
+    what = "markov blankets"
+  else
+    what = "neighbourhood sets"
 
-# explore the structure of the network using its arc set.
-cache.structure = function(nodes, arcs, amat = NULL, debug = FALSE) {
+  if (debug) {
 
-  # rebuild the adjacency matrix only if it's not available.
-  if (is.null(amat))
-    amat = arcs2amat(arcs, nodes)
+    cat("----------------------------------------------------------------\n")
+    cat(paste0("* checking consistency of ", what, ".\n"))
+    for (node in nodes)
+      cat("  > checking node ", node, ".\n", sep = "")
+
+  }#THEN
+
+  # the set to check is the markov blanket or the neighbours of each node.
+  if (mb)
+    sets = bn
+  else
+    sets = lapply(bn, `[[`, "nbr")
+
+  # m[j, i] flags whether node j is in node i's set; folding both directions
+  # gives 0 = unrelated, 2 = symmetric, 1 = asymmetric (a one-sided error).
+  m = vapply(sets, function(s) as.integer(nodes %in% s), integer(n))
+  pair = m + t(m)
+
+  # nothing to fix if every pair is symmetric.
+  if (!any(pair == 1L))
+    return(bn)
+
+  if (debug) {
+
+    for (i in seq_len(n))
+      for (j in i:n)
+        if (pair[i, j] == 1L)
+          cat("@ asymmetry in the", what, "for", nodes[i], "and", nodes[j], ".\n")
+
+  }#THEN
+
+  # rebuild keeping only the pairs both nodes agree on.
+  fixed = lapply(seq_len(n), function(i) {
+
+    keep = nodes[-i][pair[i, -i] == 2L]
+    if (mb)
+      keep
+    else
+      list(mb = bn[[i]][["mb"]], nbr = keep)
+
+  })
+  names(fixed) = nodes
+
+  return(fixed)
+
+}#ENFORCE.SYMMETRY
+
+# summarize the structure of the network using its arc set.
+cache.structure = function(nodes, arcs, debug = FALSE) {
 
   .Call(call_cache_structure,
         nodes = nodes,
-        amat = amat,
+        arcs = arcs,
         debug = debug)
 
 }#CACHE.STRUCTURE
 
-# explore the structure of the neighbourhood of a target node.
-cache.partial.structure = function(nodes, target, arcs, amat = NULL,
-    debug = FALSE) {
-
-  # rebuild the adjacency matrix only if it's not available.
-  if (is.null(amat))
-    amat = arcs2amat(arcs, nodes)
+# summarize the structure of the neighbourhood of a target node.
+cache.partial.structure = function(nodes, target, arcs, debug = FALSE) {
 
   .Call(call_cache_partial_structure,
         nodes = nodes,
         target = target,
-        amat = amat,
+        arcs = arcs,
         debug = debug)
 
 }#CACHE.PARTIAL.STRUCTURE

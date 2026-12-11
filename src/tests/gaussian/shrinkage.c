@@ -1,7 +1,6 @@
 #include "../../include/rcore.h"
 #include "../../core/covariance.matrix.h"
 #include "../../include/globals.h"
-#include "../../math/linear.algebra.h"
 #include "../tests.h"
 
 #define TRUNCATE_LAMBDA(lambda) \
@@ -14,35 +13,33 @@
 
 /* compute the shrinkage intensity lambda for marginal correlation. */
 double cor_lambda(double *xx, double *yy, int nobs, int ncomplete, double xm,
-   double ym, double xsd, double ysd, double cor) {
+    double ym, double xsd, double ysd, double cor) {
 
 int i = 0;
-long double sum = 0, lambda = 0;
+long double cov = 0, wbar = 0, lambda = 0;
 
-  sum = cor * sqrt(xsd * ysd) / (ncomplete - 1);
+  /* the unbiased covariance, and the mean of the cross-products. */
+  cov = cor * sqrt(xsd * ysd) / (ncomplete - 1);
+  wbar = cor * sqrt(xsd * ysd) / ncomplete;
 
-  /* note that the shrinkage intesity for the correlation coefficient is
-   * identical to that for the covariance; so we don't need to standardize
-   * the data. */
+  /* the shrinkage intensity is the same for correlations and covariances. */
   for (i = 0; i < nobs; i++) {
 
     if (ISNAN(xx[i]) || ISNAN(yy[i]))
       continue;
 
-    lambda += ((xx[i] - xm) * (yy[i] - ym) - sum) *
-              ((xx[i] - xm) * (yy[i] - ym) - sum);
+    lambda += ((xx[i] - xm) * (yy[i] - ym) - wbar) *
+              ((xx[i] - xm) * (yy[i] - ym) - wbar);
 
   }/*FOR*/
 
   if (lambda > MACHINE_TOL) {
 
-    /* compute lambda, the shrinkage intensity, on a log-scale for numerical
-     * stability (if lambda is equal to zero, just keep it as it is). */
-    lambda = exp(log(lambda) - log(sum * sum) + log((double)ncomplete)
+    /* compute the shrinkage intensity on the log scale, for stability. */
+    lambda = exp(log(lambda) - log(cov * cov) + log((double)ncomplete)
                - 3 * log((double)(ncomplete - 1)));
 
-    /* truncate the shrinkage intensity in the [0,1] interval; this is not an
-     * error, but a measure to increase the quality of the shrinked estimate. */
+    /* truncate the shrinkage intensity to [0, 1] to improve the estimate. */
     TRUNCATE_LAMBDA(lambda);
 
   }/*THEN*/
@@ -76,9 +73,8 @@ long double lambda = 0, sum_covs = 0, sum_cov_vars = 0, temp = 0;
       /* do the first round of computations for the shrinkage intensity. */
       for (k = 0; k < n; k++) {
 
-        if (missing)
-          if (missing[k])
-            continue;
+        if (missing && missing[k])
+          continue;
 
         temp = (column[i][k] - mean[i]) * (column[j][k] - mean[j]) -
                   (cov.mat[cur] * (double)(nc - 1) / (double)nc);
@@ -94,13 +90,11 @@ long double lambda = 0, sum_covs = 0, sum_cov_vars = 0, temp = 0;
 
   if (sum_cov_vars > MACHINE_TOL) {
 
-    /* compute lambda, the shrinkage intensity, on a log-scale for numerical
-     * stability (if lambda is equal to zero, just keep it as it is). */
-    lambda = exp(log(sum_cov_vars) + log((double)nc) - 3 * log((double)(nc - 1))
-               - log(sum_covs));
+    /* compute the shrinkage intensity on the log scale, for stability. */
+    lambda = exp(log(sum_cov_vars) + log((double)nc) -
+               3 * log((double)(nc - 1)) - log(sum_covs));
 
-    /* truncate the shrinkage intensity in the [0,1] interval; this is not an
-     * error, but a measure to increase the quality of the shrinked estimate. */
+    /* truncate the shrinkage intensity to [0, 1] to improve the estimate. */
     TRUNCATE_LAMBDA(lambda);
 
   }/*THEN*/

@@ -1,32 +1,35 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
+#include "../core/data.table.h"
 #include "../include/globals.h"
 #include "../math/linear.algebra.h"
 #include "../minimal/common.h"
 #include "../minimal/data.frame.h"
+#include "scores.h"
 
-double pgnode(SEXP x, SEXP new_x, double *nparams) {
+/* predictive log-likelihood of a Gaussian root node. */
+double pgnode(double *xx, int nobs, double *new_xx, int new_nobs) {
 
-int i = 0, num = length(x), num2 = length(new_x);
-double *xx = REAL(x), *xx2 = REAL(new_x), xm = 0, res = 0;
+int i = 0;
+double xm = 0, res = 0;
 long double sd = 0;
 
-  /* compute the mean, */
-  for (i = 0; i < num; i++)
+  /* compute the mean. */
+  for (i = 0; i < nobs; i++)
     xm += xx[i];
-  xm /= num;
+  xm /= nobs;
 
   /* compute the standard deviation. */
-  if (num == 0)
+  if (nobs == 0)
     sd = NA_REAL;
-  else if (num == 1)
+  else if (nobs == 1)
     sd = 0;
   else {
 
-    for (i = 0; i < num; i++)
+    for (i = 0; i < nobs; i++)
       sd += (xx[i] - xm) * (xx[i] - xm);
 
-    sd = sqrt(sd / (num - 1));
+    sd = sqrt(sd / (nobs - 1));
 
   }/*ELSE*/
 
@@ -34,100 +37,98 @@ long double sd = 0;
   if (sd < MACHINE_TOL)
     res = R_NegInf;
   else
-    for (i = 0; i < num2; i++)
-      res += dnorm(xx2[i], xm, (double)sd, TRUE);
-
-  /* we may want to store the number of parameters. */
-  if (nparams)
-    *nparams = 1;
+    for (i = 0; i < new_nobs; i++)
+      res += dnorm(new_xx[i], xm, (double)sd, TRUE);
 
   return res;
 
 }/*PGNODE*/
 
-double cpgnode(SEXP x, SEXP x2, SEXP data, SEXP newdata, SEXP parents,
-    double *nparams) {
+/* predictive log-likelihood of a Gaussian node given its parents. */
+double cpgnode(double *xx, int nobs, double *new_xx, int new_nobs,
+    double **dd, double **dd2, int ncol) {
 
-int i = 0, j = 0, nrow = length(x), nrow2 = length(x2), ncol = length(parents);
-double *xx = REAL(x), *xx2 = REAL(x2), **dd = NULL, **dd2 = NULL;
+int i = 0, j = 0;
 double res = 0, sd = 0, *beta = NULL, fitted = 0;
-SEXP data_x, new_x;
-
-  /* dereference the data. */
-  PROTECT(data_x = c_dataframe_column(data, parents, FALSE, FALSE));
-  dd = Calloc1D(ncol, sizeof(double *));
-  for (i = 0; i < ncol; i++)
-    dd[i] = REAL(VECTOR_ELT(data_x, i));
-
-  PROTECT(new_x = c_dataframe_column(newdata, parents, FALSE, FALSE));
-  dd2 = Calloc1D(ncol, sizeof(double *));
-  for (i = 0; i < ncol; i++)
-    dd2[i] = REAL(VECTOR_ELT(new_x, i));
 
   beta = Calloc1D(ncol + 1, sizeof(double));
 
-  c_ols(dd, xx, nrow, ncol, NULL, NULL, beta, &sd, NULL, FALSE);
+  c_ols(dd, xx, nobs, ncol, NULL, NULL, beta, &sd, NULL, FALSE);
 
-  /* this estimate is not unbiased; the denominator is set to match the
-   * corresponding denominator in the root nodes to ensure score equivalence. */
-  sd = sd * sqrt((double) (nrow - ncol - 1) / (double) (nrow - 1));
+  /* use the denominator of root nodes, to ensure score equivalence. */
+  sd = sd * sqrt((double) (nobs - ncol - 1) / (double) (nobs - 1));
 
   /* compute the log-likelihood (singular models have zero density). */
-  if (sd < MACHINE_TOL)
+  if (ISNAN(sd) || (sd < MACHINE_TOL))
     res = R_NegInf;
   else {
 
-    for (i = 0; i < nrow2; i++) {
+    for (i = 0; i < new_nobs; i++) {
 
+      /* aliased coefficients are NA and do not contribute. */
       for (j = 1, fitted = beta[0]; j < ncol + 1; j++)
-        fitted += beta[j] * dd2[j - 1][i];
+        if (!ISNAN(beta[j]))
+          fitted += beta[j] * dd2[j - 1][i];
 
-      res += dnorm(xx2[i], fitted, sd, TRUE);
+      res += dnorm(new_xx[i], fitted, sd, TRUE);
 
     }/*FOR*/
 
   }/*ELSE*/
 
-  /* we may want to store the number of parameters. */
-  if (nparams)
-    *nparams = ncol + 1;
-
   Free1D(beta);
-  Free1D(dd);
-  Free1D(dd2);
-
-  UNPROTECT(2);
 
   return res;
 
 }/*CPGNODE*/
 
-double predictive_loglik_gnode(SEXP target, SEXP x, SEXP data, SEXP newdata,
-    double *nparams, bool debugging) {
+/* predictive log-likelihood of a Gaussian node on new data. */
+double predictive_loglik_gnode(SEXP target, sparse_amat sam, tabular dt,
+    tabular newdt, bool debugging) {
 
-double loglik = 0;
-char *t = (char *)CHAR(STRING_ELT(target, 0));
-SEXP nodes, node_t, parents, data_t, new_t;
+double loglik = 0, **dd = NULL, **dd2 = NULL;
+const char *t = CHAR(STRING_ELT(target, 0));
+int i = 0, npar = 0, node = 0, new_node = 0, it = 0;
 
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  /* extract the node's column from the data frame. */
-  PROTECT(data_t = c_dataframe_column(data, target, TRUE, FALSE));
-  PROTECT(new_t = c_dataframe_column(newdata, target, TRUE, FALSE));
+  /* get the parents of the node from the sparse adjacency matrix. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
+
+  /* locate the node's (continuous) column in the training and test data. */
+  node = dt.map[tabular_column(dt, t)];
+  new_node = newdt.map[tabular_column(newdt, t)];
 
   /* compute the log-likelihood. */
-  if (length(parents) == 0)
-    loglik = pgnode(data_t, new_t, nparams);
-  else
-    loglik = cpgnode(data_t, new_t, data, newdata, parents, nparams);
+  if (npar == 0) {
 
-  if (debugging > 0)
+    loglik = pgnode(dt.ccol[node], dt.m.nobs, newdt.ccol[new_node],
+               newdt.m.nobs);
+
+  }/*THEN*/
+  else {
+
+    /* gather the parents' columns from both the training and test data. */
+    dd = Calloc1D(npar, sizeof(double *));
+    dd2 = Calloc1D(npar, sizeof(double *));
+    for (i = 0; i < npar; i++) {
+
+      const char *pname = sam.labels[sam.colidx[sam.rowptr[it] + i]];
+
+      dd[i] = dt.ccol[dt.map[tabular_column(dt, pname)]];
+      dd2[i] = newdt.ccol[newdt.map[tabular_column(newdt, pname)]];
+
+    }/*FOR*/
+
+    loglik = cpgnode(dt.ccol[node], dt.m.nobs, newdt.ccol[new_node],
+               newdt.m.nobs, dd, dd2, npar);
+
+    Free1D(dd);
+    Free1D(dd2);
+
+  }/*ELSE*/
+
+  if (debugging)
     Rprintf("  > log-likelihood is %lf.\n", loglik);
-
-  UNPROTECT(2);
 
   return loglik;
 

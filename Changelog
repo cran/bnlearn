@@ -1,3 +1,137 @@
+bnlearn (5.3)
+
+  * removed the deprecated fast.iamb() algorithm.
+  * tabu() now honours the "max.tabu" argument.
+  * tabu() can now use random restarts to escape local maxima, like hc().
+  * the "maxp" argument of hc(), tabu() and perturb() accepts a vector with one
+     maximum number of parents for each node.
+  * hc() and tabu() reject a whitelist that would force a node to have more
+     parents than allowed by "maxp".
+  * bn.boot() can shuffle the columns of the data like boot.strength(),
+     controlled by the "shuffle" argument (defaulting to TRUE).
+  * cp{query,dist}() evaluate their event and evidence expressions in the
+     environment they are called from, fixing long-standing scope bugs when
+     constructing the evidence programmatically.
+  * cp{query,dist}() are robust to evidence with probability zero, networks with
+     NA/NaN parameters, and unbalanced particle samples.
+  * graphviz.plot() draws highlighted arcs on top of the other arcs, so they are
+     no longer hidden behind them.
+  * removed the unused "debug" argument of ci.test().
+  * the conditional Gaussian mutual information test ("mi-cg") is now symmetric
+     in the two variables being tested (thanks Willem van den Boom).
+  * fixed the conditional "mi-cg" test, which could corrupt the null variance.
+  * fixed the backward phase of the IAMB algorithms, which sometimes failed to
+     correctly test the removal of the last node in the conditioning set.
+  * fixed the all-subsets conditional independence search used by the
+     constraint-based algorithms, which sometimes incorrectly reported an
+     empty separating set.
+  * conditional independence tests now handle latent (fully unobserved)
+     variables, dropping them from conditioning sets or reporting independence;
+     the custom test passes them through to the user-provided test function.
+  * fixed an out-of-bounds bug in the "mbde" score (thanks Rastko Lazarević).
+  * rsmax2(), mmhc() and h2pc() no longer fail when maximize.args or
+     restrict.args = list(..., test = NULL).
+  * optional arguments must be named and appear only once; unnamed optional
+     arguments, which were silently ignored, are now an error.
+  * logLik(), AIC() and BIC() now use the zero-inflated hyper-Poisson and
+     negative binomial scores for networks learned with them.
+  * improved support for zero-inflated networks across the package, fixing many
+     corner cases in which they were handled incorrectly.
+  * whitelists for conditional Gaussian networks correctly drop the directions
+     of undirected arcs that violate the model assumptions.
+  * fixed the "auroc" loss in bn.cv(), which was always NA with method =
+     "hold-out" and is now an error for continuous target nodes; bn.cv() also
+     handles partially directed conditional Gaussian networks correctly.
+  * mean() now aligns all networks to the same node ordering, reorders arcs,
+     rejects networks whose nodes have different distributions and handles
+     networks with isolated nodes correctly.
+  * assigning new parameters to a conditional Gaussian node correctly
+     reorders labelled coefficients and standard errors.
+  * bn.fit(method = "hdir") defaults to alpha0 = 1.
+  * sid(), cextend.all() and score() warn when trying to extend a network
+     that is just a skeleton or a moral graph.
+  * hamming() compares the graphs themselves instead of their skeletons.
+  * averaged.network() now breaks cycles by dropping the weakest arcs instead
+     of the strongest ones (thanks Luis Alejandro Bordo Garcia).
+  * logLik() computes the degrees of freedom from the nodes passed in the
+     "nodes" argument, instead of all the nodes in the network.
+  * fixed the score deltas of arc reversals in hc() and tabu() with the
+     Castelo-Siebes graph prior (prior = "cs").
+  * fixed the effective degrees of freedom of root nodes in alpha.star().
+  * the "pred-loglik-cg" score now returns -Inf instead of NaN when the new
+     data contain configurations of the discrete parents of a continuous node
+     that are not observed in the training data.
+  * fixed the "pred-loglik" and "pred-loglik-cg" scores of discrete root nodes
+     when the training and test data have different sample sizes.
+  * fixed the regression coefficients of Gaussian nodes estimated from
+     incomplete data, which were NaN when only one observation was complete.
+  * fixed several crashes in predict() for naive Bayes and TAN classifiers, and
+     posterior probabilities with unobserved levels in the target variable.
+  * fixed segfaults in custom.fit(), configs(), BF() and bf.strength() caused
+     by NAs and parent sets with large numbers of configurations.
+  * fixed acyclic(), which sometimes incorrectly reported cycles in partially
+     directed graphs with many undirected arcs.
+  * fixed nparams() and logLik() with networks with a single node.
+  * random.graph() correctly honours max.degree = 1.
+  * cpdag(wlbl = TRUE) now fails when whitelisted arcs are missing.
+  * {set,drop,reverse}.arc(), {set,drop}.edge(), parents<-(), children<-(),
+     arcs<-(), amat<-() and alst<-() now remove from the whitelist and the
+     blacklist of the network the arcs that the new network contradicts.
+  * node.ordering(), ancestors(), descendants() and rbn() are much faster
+     for large networks, as nodes are ordered in linear time.
+  * logLik() with na.rm = TRUE no longer returns NA for conditional Gaussian
+     nodes with missing values in the node itself or in its continuous parents.
+  * boot.strength() now combines arc directions correctly with their strength
+     when learning them in parallel.
+  * bn.fit() now returns an NA intercept, instead of zero, for Gaussian nodes
+     with one or two parents and no locally complete observations.
+  * fixed C memory handling in bn.fit(keep.fitted = FALSE).
+  * discretize(method = "quantile") now reports the correct upper cutpoint and
+     level labels for variables with missing values.
+  * fixed the "bdj" score for nodes without parents.
+  * the "pred-loglik-g" and "pred-loglik-cg" scores no longer return NA for
+     collinear parents or too few training observations.
+  * the "cs" graph prior always rescales arc probabilities correctly.
+  * the "qnml" score is faster for data with at most 1000 observations.
+  * learning algorithms using the "cor" and "zf" tests with missing data now
+     return the correct separating set even with too few complete observations.
+  * Gaussian permutation tests no longer discard the observations of variables
+     already found to be independent.
+  * the significance threshold of bf.strength() is now 1, as documented.
+  * ordering2blacklist() now returns an error for partially directed graphs.
+  * fixed bf.strength() for conditional Gaussian networks learned from data.
+  * fixed the default penalty of the penalised node-average likelihood scores.
+  * bn.fit.{qqplot,histogram,xyplot,barchart,dotplot}() now pass additional
+     arguments to the underlying lattice functions.
+  * fixed bn.boot() with the "mbde" score, which treated the duplicates of
+     experimental observations in the bootstrap samples as observational.
+  * fixed several bugs in direct.lingam(mi = "gkernel"), including failures at
+     larger sample sizes.
+  * direct.lingam() correctly computes its weights with a ridge regression.
+  * fixed node merging in counterfactual().
+  * fixed intervention() and mutilated(), which did not update the fitted
+     values of Gaussian and conditional Gaussian nodes.
+  * dsep() now returns an error for cyclic or partially directed graphs with
+     no consistent extension.
+  * write.bif(), write.dsc(), write.net() and write.dot() now accept
+     connections and save probabilities with 15 significant digits.
+  * fixed as.bn.fit() with including.evidence = TRUE, which treated soft
+     evidence in grain objects as the probability distribution of the node.
+  * fixed valid.cpdag(), which failed for fitted networks.
+  * more robust argument sanitisation in as.bn() and count.graphs().
+  * fixed rsmax2() with restrict set to "chow.liu" or "aracne", which failed
+     when an arc was whitelisted in both directions.
+  * H() and KL() are more robust to singular models, returning NaN less often.
+  * fixed blacklist handling in learn.{mb,nbr}().
+  * fixed the lizards data, the "high" and "low" labels of Height were swapped.
+  * fixed reversible.arcs(), which failed for fitted networks and did not
+     return a matrix when a single arc was reversible.
+  * mvnorm2gbn() computes the local distribution of each node as its
+     regression on its parents to make it robust to singular models.
+  * {naive,tree}.bayes() now return an error if the explanatory variables are
+     not in the data and always return arc sets with column names.
+  * dedup() no longer crashes with discrete/mixed data if "method" is missing.
+
 bnlearn (5.2)
 
   * assorted fixes to the C code to pass the CRAN tests.
@@ -5,13 +139,13 @@ bnlearn (5.2)
   * fast.iamb() is now deprecated and will be removed in 2027.
   * predict() no longer accepts objects of class "bn.naive" and "bn.tan" that
      are not also "bn.fit" objects.
-  * implemented zoer-inflated hyper-Poisson and negative binomial networks using
+  * implemented zero-inflated hyper-Poisson and negative binomial networks using
      EM + IRLS, as an alternative to ZiG-DAG from Choi and Ni (2023) and its
      really poor numerical stability.
   * implemented DirectLiNGAM with the adaptive LASSO, using Shimizu's Python
      implementation as a reference.
   * added arc list functions alst() and `alst()<-`.
-  * bn.net() no longer produces an error when passed a "bn" object, it just 
+  * bn.net() no longer produces an error when passed a "bn" object, it just
      returns it as is.
   * added a new S3 class "scm" for structural causal models, mostly for
      internal use in causal inference functions.
@@ -55,7 +189,7 @@ bnlearn (5.1)
   * added twin() to create twin networks, complementing mutilated().
   * fixed quantile discretization, which sometimes picked NAs as cutpoints
      from incomplete data (thanks Michal Bechny).
-  * fixed buffer overflow in the "pred-cg-loglik" score (thanks Marco 
+  * fixed buffer overflow in the "pred-cg-loglik" score (thanks Marco
      Grzegorczyk).
   * fixed hc() with random restarts and singular models, which could get stuck
      in a loop adding and removing the same arc (thanks Marco Grzegorczyk).
@@ -97,7 +231,7 @@ bnlearn (5.0)
      deprecated in favour of "logl"; they will be removed in 2025.
   * the cross-validation loss functions "pred", "cor" and "mse" can now be
      computed with exact inference using predict = "exact".
-  * completed the implementation of KL(), which now supports conditional 
+  * completed the implementation of KL(), which now supports conditional
      Gaussian networks in addition to discrete and Gaussian ones.
   * implemented Shannon's entropy.
   * conditional independence tests now have optional arguments like network
@@ -122,7 +256,7 @@ bnlearn (5.0)
   * added an identifiable() function to tell whether a bn.fit object contains NA
      parameter values; and a singular() function to tell whether it is
      singular (with 0-1 probability distributions, zero standard errors).
-  * the entropy loss in bn.cv() is now estimated with the node-average 
+  * the entropy loss in bn.cv() is now estimated with the node-average
      (log-)likelihood; it does not produce warnings for incomplete data and
      may occasionally return +Inf instead of NA in some corner cases (for
      instance, when the model learning from training has NA parameters or
@@ -144,7 +278,7 @@ bnlearn (4.9.1)
      typical node labels.
   * graphviz.compare() now accepts bn.fit objects, converting them to the
      corresponding bn objects to compare the respective network structures.
-  * fixed a segfault in ci.test(), triggered by setting the conditioning 
+  * fixed a segfault in ci.test(), triggered by setting the conditioning
      variable set to a zero-column matrix (thanks Qingyuan Zheng).
 
 bnlearn (4.9)
@@ -158,14 +292,14 @@ bnlearn (4.9)
   * the "custom" score now accepts incomplete data.
   * it is now possible to use the "custom" score to implement custom Bayesian
      scores in BF() and bf.strength().
-  * fixed the conditional probabilities computed by cpquery(), which now 
+  * fixed the conditional probabilities computed by cpquery(), which now
      disregards particles for which either the evidence or the event
      expressions evaluate to NA (thanks Simon Rauch).
   * added a complete.graph() function to complement empty.graph().
   * removed the "empty" method of random.graph(), use empty.graph() instead.
-  * structural.em() can now use exact inference in the expectation step with 
+  * structural.em() can now use exact inference in the expectation step with
       impute = "exact".
-  * structural.em() can now be called from bn.boot(), boot.strength() and 
+  * structural.em() can now be called from bn.boot(), boot.strength() and
       bn.cv().
   * updated as.bn.fit() to work with the latest gRain release.
   * fixed segfault in tree.bayes() with illegal whitelists and blacklists.
@@ -174,7 +308,7 @@ bnlearn (4.9)
   * implemented hard EM in bn.fit() with method = "hard-em" (discrete BNs),
      method = "hard-em-g" (Gaussian BNs) and method = "hard-em-cg"
      (conditional Gaussian BNs).
-  * predict() and impute() can use clusters from the parallel package with all 
+  * predict() and impute() can use clusters from the parallel package with all
      available methods.
   * hard EM methods in bn.fit() can use clusters from the parallel package
      like previously available parameter estimators.
@@ -188,7 +322,7 @@ bnlearn (4.9)
   * tabu search now works with continuous data containing latent variables
      (thanks David Purves).
   * read.net() can now parse interval nodes (thanks Marco Valtorta).
-  * graphviz.chart() now handles text.col correctly even when it contains a 
+  * graphviz.chart() now handles text.col correctly even when it contains a
      separate colour for each node.
   * impute() now produces an error instead of returning data still containing
      missing values (with "strict" set to TRUE, the default) or at least it
@@ -288,10 +422,10 @@ bnlearn (4.6)
      vstructs() is now an alias of unshielded.colliders().
   * added functions to import and export igraph objects.
   * fixed pc.stable(), which failed on two-variables data sets.
-  * added utility functions set2blacklist(), add.node(), remove.node(), 
+  * added utility functions set2blacklist(), add.node(), remove.node(),
      rename.nodes().
   * fixed h2pc(), which failed when encountering isolated nodes (thanks Kunal
-     Dang). 
+     Dang).
   * better argument sanitization for threshold and cutpoints in strength.plot().
   * fixed "newdata" argument sanitization for the pred-loglik-* scores.
   * read.net() now disregards experience tables instead of generating an
@@ -312,7 +446,7 @@ bnlearn (4.5)
   * loss function "pred" (classification error, predicted values from parents)
      is now distinct from "pred-exact" (classification error, exact posterior
      predicted values for classifiers); and it is now possible to use "pred" and
-     "pred-lw" in bn.cv() when the model is a BN classifier (thanks Kostas 
+     "pred-lw" in bn.cv() when the model is a BN classifier (thanks Kostas
      Oikonomou).
   * graphviz.compare() now returns a list containing the graph objects
      corresponding to the networks provided as arguments (thanks William Raynor).
@@ -340,7 +474,7 @@ bnlearn (4.5)
   * make conditional sampling faster for large conditional probability tables
       (thanks Yujian Liu).
   * preserve structure learning information in bn.cv(), so that
-     custom.strength() can get directions right from the resulting set of 
+     custom.strength() can get directions right from the resulting set of
      networks (thanks Xiang Liu).
   * revised the preprocessing of whitelists and blacklists, and clarified the
      documentation (thanks Michail Tsagris).

@@ -1,15 +1,14 @@
 #ifndef COVARIANCE_MATRIX_HEADER
 #define COVARIANCE_MATRIX_HEADER
 
-/* covariance matrix, with additional fields to carry around its own SVD
- * decomposition and dimension. */
+/* covariance matrix, with its dimension and SVD decomposition. */
 typedef struct {
 
-  int dim;     /* dimension of the covariance matrix. */
-  double *mat; /* pointer to the matrix. */
-  double *u;   /* SVD decomposition, U left matrix, for c_svd(). */
-  double *d;   /* SVD decomposition, vector for U's diagonal, for c_svd(). */
-  double *vt;  /* SVD decomposition, V^t right matrix, for c_svd(). */
+  int dim;      /* dimension of the covariance matrix. */
+  double *mat;  /* pointer to the matrix. */
+  double *u;    /* SVD decomposition, U left matrix, for c_svd(). */
+  double *d;    /* SVD decomposition, singular values, for c_svd(). */
+  double *vt;   /* SVD decomposition, V^t right matrix, for c_svd(). */
 
 } covariance;
 

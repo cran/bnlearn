@@ -1,9 +1,7 @@
 #include "../include/rcore.h"
-#include "../math/linear.algebra.h"
 #include "../minimal/common.h"
 #include "allocations.h"
 #include "sets.h"
-
 
 /* populate the first subset (in lexicographic order). */
 void first_subset(int *work, int n, int offset) {
@@ -24,7 +22,7 @@ int i = 0, j = 0;
 
   if (work[n - 1] - offset < max - 1) {
 
-    /* increment the first element of the subset. */
+    /* increment the last element of the subset. */
     work[n - 1]++;
 
   }/*THEN*/
@@ -32,13 +30,13 @@ int i = 0, j = 0;
 
     for (i = n - 1; i >= 0; i--) {
 
-      /* this is the last element of the set, look into the next slot... */
+      /* find the rightmost element that can be incremented... */
       if (work[i - 1] < work[i] - 1) {
 
         /* ... increment it... */
         work[i - 1]++;
 
-        /* ... and reset the previous ones. */
+        /* ... and reset the ones after it. */
         for (j = i - 1; j < n - 1; j++)
           work[j + 1] = work[j] + 1;
 
@@ -61,13 +59,13 @@ int i = 0, k = 0, n = length(elems), r = INT(size), *id = NULL;
 double nsub = choose(n, r);
 SEXP result;
 
- /* after this it is safe to cast nsub to a integer. */
- if (nsub * r > INT_MAX)
-   error("too many subsets of size %d.", r);
+  /* after this it is safe to cast nsub to an integer. */
+  if (nsub * r > INT_MAX)
+    error("too many subsets of size %d.", r);
 
- /* allocate the scratch space and the return value. */
- id = Calloc1D(r, sizeof(int));
- PROTECT(result = allocMatrix(STRSXP, (int)nsub, r));
+  /* allocate the scratch space and the return value. */
+  id = Calloc1D(r, sizeof(int));
+  PROTECT(result = allocMatrix(STRSXP, (int)nsub, r));
 
   /* iterate over subsets. */
   first_subset(id, r, 0);
@@ -95,8 +93,7 @@ SEXP configurations(SEXP parents, SEXP factor, SEXP all) {
 
 }/*CONFIGURATIONS*/
 
-/* identify different configurations of factors and assign them unique integer
- * codes, computed using the general formula for the column-major indexing. */
+/* assign unique integer codes to the configurations of the factors. */
 SEXP c_configurations(SEXP parents, int factor, int all_levels) {
 
 int i = 0, *res = NULL, nlevels = 0;
@@ -105,9 +102,7 @@ int ncol = length(parents), nrow = length(VECTOR_ELT(parents, 0));
 double nl = 1;
 SEXP col, temp, result;
 
-  /* the number of configurations must fit into an integer; check this before
-   * allocating the scratch space below, so it is not leaked when the error
-   * jumps back into the R interpreter. */
+  /* check that the configurations fit in an integer, before allocating. */
   for (i = 0; i < ncol; i++)
     nl *= NLEVELS(VECTOR_ELT(parents, i));
   if (nl >= INT_MAX)
@@ -142,8 +137,7 @@ SEXP col, temp, result;
   }/*THEN*/
   else {
 
-    /* keep the configurations as they are, but add 1 to get indexing right
-     * in R. */
+    /* keep the configurations, adding 1 for 1-based indexing in R. */
     result = temp;
     res = INTEGER(result);
 
@@ -159,11 +153,23 @@ SEXP col, temp, result;
 
 }/*C_CONFIGURATIONS*/
 
-void c_fast_config(int **columns, int nrow, int ncol, int *levels, int *configurations,
-    int *nlevels, int offset) {
+/* map the configurations of discrete variables to 0-based integer codes. */
+void c_fast_config(int **columns, int nrow, int ncol, int *levels,
+    int *configurations, int *nlevels, int offset) {
 
 int i = 0, j = 0, cfgmap = 0;
-long long *cumlevels = NULL, nl = 0;
+long long *cumlevels = NULL, nl = 1;
+
+  /* compute the number of possible configurations, checking at each step that
+   * it fits in an integer to prevent overflows. */
+  for (j = 0; j < ncol; j++) {
+
+    nl *= levels[j];
+
+    if (nl >= INT_MAX)
+      error("attempting to create a factor with more than INT_MAX levels.");
+
+  }/*FOR*/
 
   /* create the cumulative products of the number of levels. */
   cumlevels = Calloc1D(ncol, sizeof(long long));
@@ -175,15 +181,7 @@ long long *cumlevels = NULL, nl = 0;
   for (j = 1; j < ncol; j++)
     cumlevels[j] = cumlevels[j - 1] * levels[j - 1];
 
-  /* compute the number of possible configurations. */
-  nl = cumlevels[ncol - 1] * levels[ncol - 1];
-
-  /* after this it is safe to cast nl to an integer. */
-  if (nl >= INT_MAX)
-    error("attempting to create a factor with more than INT_MAX levels.");
-
-  /* if nlevels is not a NULL pointer, save the number of possible
-   * configurations. */
+  /* save the number of possible configurations, if requested. */
   if (nlevels)
     *nlevels = (int)nl;
 
@@ -208,8 +206,8 @@ long long *cumlevels = NULL, nl = 0;
 
     }/*FOR*/
 
-  /* save the configuration, applying the offset to non-NA values. */
-  configurations[i] = cfgmap + offset * (cfgmap != NA_INTEGER);
+    /* save the configuration, applying the offset to non-NA values. */
+    configurations[i] = cfgmap + offset * (cfgmap != NA_INTEGER);
 
   }/*FOR*/
 

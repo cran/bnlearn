@@ -2,7 +2,7 @@
 #include "../../core/allocations.h"
 #include "../graphs.h"
 
-/* binary search for: is b reachable from a)? */
+/* check whether a is an ancestor of b. */
 static bool reach(sparse_amat anc, int a, int b) {
 
 int lo = anc.rowptr[b], hi = anc.rowptr[b + 1] - 1;
@@ -24,8 +24,7 @@ int lo = anc.rowptr[b], hi = anc.rowptr[b + 1] - 1;
 
 }/*REACH*/
 
-/* This is a sparse path matrix; it stores only the (sorted) set of each node's
- * ancestors, including itself from a per-node depth-first search. */
+/* sparse path matrix: the sorted ancestors of each node, itself included. */
 static sparse_amat ancestor_closure(sparse_amat parents, int nnodes) {
 
 int npairs = 0, cap = 0, top = 0;
@@ -68,7 +67,12 @@ sparse_amat anc = { 0 };
 
         int w = parents.colidx[e];
 
-        if (seen[w] != b) { seen[w] = b; stack[top++] = w; }
+        if (seen[w] != b) {
+
+          seen[w] = b;
+          stack[top++] = w;
+
+        }/*THEN*/
 
       }/*FOR*/
 
@@ -88,18 +92,15 @@ sparse_amat anc = { 0 };
 
 }/*ANCESTOR_CLOSURE*/
 
-/* Inlinear-time: is j d-connected to i given the set Z (inZ) in the PROPER
- * back-door true graph with the arcs i -> c removed for every child c of i
- * that lies on a proper causal path to j (c == j or c reaches j)? */
-static bool bayes_ball_dconnected(sparse_amat ch, sparse_amat pa, int p, int i,
-    int j, bool *inZ, sparse_amat anc, int *top, int *bottom, int *queue,
-    int epoch) {
+/* is j d-connected to i given Z in the proper back-door graph (without i -> c
+ * for children c of i on proper causal paths to j)? */
+static bool bayes_ball_dconnected(sparse_amat ch, sparse_amat pa, int i, int j,
+    bool *inZ, sparse_amat anc, int *top, int *bottom, int *queue, int epoch) {
 
 int head = 0, tail = 0;
 
-  /* top[X] / bottom[X] hold the epoch in which X was last queued moving up /
-   * down; "X visited this call" is top[X] == epoch (no per-call O(p) reset, the
-   * caller just passes a fresh epoch each time). */
+  /* top[X] and bottom[X] hold the epoch X was last queued up or down, to avoid
+   * resetting them for each call. */
 
   /* consume the source so it is never re-expanded as an internal node. */
   top[i] = bottom[i] = epoch;
@@ -118,8 +119,8 @@ int head = 0, tail = 0;
 
   }/*FOR*/
 
-  /* forward pass: the ball goes down into the children of i, except those
-   * whose arc i -> c is removed in the proper back-door graph. */
+  /* forward pass: the ball goes down to the children of i, except those
+   * removed in the proper back-door graph. */
   for (int e = ch.rowptr[i]; e < ch.rowptr[i + 1]; e++) {
 
     int c = ch.colidx[e];
@@ -142,15 +143,20 @@ int head = 0, tail = 0;
 
     if (dir == 0) {
 
-      /* visited from a child (ball moving up): an unobserved node passes the
-       * ball to its parents (up) and bounces it to its children (down). */
+      /* from a child (going up): an unobserved node passes the ball to its
+       * parents and bounces it to its children. */
       if (!inZ[X]) {
 
         for (int e = pa.rowptr[X]; e < pa.rowptr[X + 1]; e++) {
 
           int u = pa.colidx[e];
 
-          if (top[u] != epoch) { top[u] = epoch; queue[tail++] = 2 * u; }
+          if (top[u] != epoch) {
+
+            top[u] = epoch;
+            queue[tail++] = 2 * u;
+
+          }/*THEN*/
 
         }/*FOR*/
 
@@ -158,7 +164,12 @@ int head = 0, tail = 0;
 
           int c = ch.colidx[e];
 
-          if (bottom[c] != epoch) { bottom[c] = epoch; queue[tail++] = 2 * c + 1; }
+          if (bottom[c] != epoch) {
+
+            bottom[c] = epoch;
+            queue[tail++] = 2 * c + 1;
+
+          }/*THEN*/
 
         }/*FOR*/
 
@@ -167,15 +178,20 @@ int head = 0, tail = 0;
     }/*THEN*/
     else {
 
-      /* visited from a parent (ball moving down): an unobserved node passes the
-       * ball to its children, an observed collider bounces it to its parents. */
+      /* from a parent (going down): an unobserved node passes the ball to its
+       * children, an observed collider bounces it to its parents. */
       if (!inZ[X]) {
 
         for (int e = ch.rowptr[X]; e < ch.rowptr[X + 1]; e++) {
 
           int c = ch.colidx[e];
 
-          if (bottom[c] != epoch) { bottom[c] = epoch; queue[tail++] = 2 * c + 1; }
+          if (bottom[c] != epoch) {
+
+            bottom[c] = epoch;
+            queue[tail++] = 2 * c + 1;
+
+          }/*THEN*/
 
         }/*FOR*/
 
@@ -186,7 +202,12 @@ int head = 0, tail = 0;
 
           int u = pa.colidx[e];
 
-          if (top[u] != epoch) { top[u] = epoch; queue[tail++] = 2 * u; }
+          if (top[u] != epoch) {
+
+            top[u] = epoch;
+            queue[tail++] = 2 * u;
+
+          }/*THEN*/
 
         }/*FOR*/
 
@@ -207,13 +228,11 @@ int nnodes = 0, count = 0, epoch = 0;
 int *queue = NULL, *top = NULL, *bottom = NULL;
 bool *inZ = NULL, *zdesc = NULL;
 bool debugging = isTRUE(debug);
-char **labels = NULL;
+const char **labels = NULL;
 sparse_amat children = { 0 }, parents = { 0 }, learned_parents = { 0 };
 sparse_amat ancestors = { 0 };
-SEXP result;
 
-  /* set up the children and parents adjacency matrices of the true graph, and
-   * the parents adjacency of the learned graph. */
+  /* set up the children and parents of the true and learned graphs. */
   children = sparse_amat_from_SEXP(true_graph, FALSE);
   parents = sparse_amat_from_SEXP(true_graph, TRUE);
   learned_parents = sparse_amat_from_SEXP(learned, TRUE);
@@ -232,18 +251,15 @@ SEXP result;
   for (int i = 0; i < nnodes; i++) {
 
     /* the adjustment set is the parents of the target in the learned graph. */
-    for (int k = 0; k < nnodes; k++)
-      inZ[k] = FALSE;
-    for (int e = learned_parents.rowptr[i]; e < learned_parents.rowptr[i + 1]; e++)
+    memset(inZ, '\0', nnodes * sizeof(bool));
+    for (int e = learned_parents.rowptr[i];
+         e < learned_parents.rowptr[i + 1]; e++)
       inZ[learned_parents.colidx[e]] = TRUE;
 
-    /* mark the nodes that have a descendant in Z; precomputed once per target so
-     * the forbidden-node test below is cheaper per pair. A node has a descendant
-     * in Z iff it is an ancestor of some z in Z, so just union the ancestors of
-     * the nodes in Z. */
-    for (int k = 0; k < nnodes; k++)
-      zdesc[k] = FALSE;
-    for (int e = learned_parents.rowptr[i]; e < learned_parents.rowptr[i + 1]; e++) {
+    /* mark the nodes with a descendant in Z (the ancestors of Z). */
+    memset(zdesc, '\0', nnodes * sizeof(bool));
+    for (int e = learned_parents.rowptr[i];
+         e < learned_parents.rowptr[i + 1]; e++) {
 
       int z = learned_parents.colidx[e];
 
@@ -254,7 +270,6 @@ SEXP result;
 
     if (debugging) {
 
-      Rprintf("----------------------------------------------------------------\n");
       Rprintf("* checking the causal effects of intervening on node %s.\n",
         labels[i]);
       Rprintf("  > adjustment set Z, the parents of %s in the learned graph:",
@@ -263,7 +278,8 @@ SEXP result;
         Rprintf(" (empty).\n");
       else {
 
-        for (int e = learned_parents.rowptr[i]; e < learned_parents.rowptr[i + 1]; e++)
+        for (int e = learned_parents.rowptr[i];
+             e < learned_parents.rowptr[i + 1]; e++)
           Rprintf(" %s", labels[learned_parents.colidx[e]]);
         Rprintf(".\n");
 
@@ -285,17 +301,17 @@ SEXP result;
 
       if (inZ[j]) {
 
-        /* the learned model says there is no effect; wrong if the true graph
-         * has a directed path from the target to the other node. */
+        /* no effect in the learned graph: wrong if the true graph has a
+         * directed path from the target to the node. */
         wrong = reach(ancestors, i, j);
 
         if (debugging) {
 
-          Rprintf("    > %s is in Z, removing arcs into %s makes the learned "
-            "causal effect null.\n", labels[j], labels[i]);
-          Rprintf("    > ancestor matrix: %sdirected path %s ~> %s in the true "
-            "graph, true effect is %s.\n", wrong ? "" : "no ", labels[i],
-            labels[j], wrong ? "non-null" : "null");
+          Rprintf("    > %s is in Z, removing arcs into %s makes the learned causal effect null.\n",
+            labels[j], labels[i]);
+          Rprintf("    > ancestor matrix: %sdirected path %s ~> %s in the true graph, true effect is %s.\n",
+            wrong ? "" : "no ", labels[i], labels[j],
+            wrong ? "non-null" : "null");
 
         }/*THEN*/
 
@@ -305,12 +321,10 @@ SEXP result;
         int forbidden = -1;
 
         if (debugging)
-          Rprintf("    > %s is not in Z, checking whether Z is a valid back-door "
-            "adjustment set.\n", labels[j]);
+          Rprintf("    > %s is not in Z, checking whether Z is a valid back-door adjustment set.\n",
+            labels[j]);
 
-        /* forbidden nodes: is there a node m on a proper causal path i ~> j that
-         * has a descendant in Z? such an m is an ancestor of j that is also a
-         * descendant of i, so iterate the ancestors of j directly. */
+        /* forbidden: ancestors of j, descendants of i, ancestors of Z. */
         for (int e = ancestors.rowptr[j]; e < ancestors.rowptr[j + 1]; e++) {
 
           int m = ancestors.colidx[e];
@@ -326,27 +340,24 @@ SEXP result;
 
         if (forbidden >= 0) {
 
-          /* Z adjusts for a node lying on (or below) a proper causal path,
-           * blocking part of the causal effect: it is not a valid set. */
+          /* Z blocks part of the causal effect: it is not a valid set. */
           wrong = TRUE;
 
           if (debugging)
-            Rprintf("    > forbidden-node query: %s lies on a proper causal path "
-              "%s ~> %s and has a descendant in Z, Z is not a valid adjustment "
-              "set.\n", labels[forbidden], labels[i], labels[j]);
+            Rprintf("    > forbidden-node query: %s lies on a proper causal path %s ~> %s and has a descendant in Z, Z is not a valid adjustment set.\n",
+              labels[forbidden], labels[i], labels[j]);
 
         }/*THEN*/
         else {
 
           /* otherwise Z is invalid iff i and j are d-connected given Z in the
            * proper back-door graph. */
-          wrong = bayes_ball_dconnected(children, parents, nnodes, i, j, inZ,
+          wrong = bayes_ball_dconnected(children, parents, i, j, inZ,
                     ancestors, top, bottom, queue, ++epoch);
 
           if (debugging) {
 
-            Rprintf("    > forbidden-node query: no node on a causal path has a "
-              "descendant in Z.\n");
+            Rprintf("    > forbidden-node query: no node on a causal path has a descendant in Z.\n");
             Rprintf("    > back-door query: %s and %s are %s given Z.\n",
               labels[i], labels[j], wrong ? "d-connected" : "d-separated");
 
@@ -377,9 +388,6 @@ SEXP result;
   Free1D(bottom);
   Free1D(queue);
 
-  PROTECT(result = ScalarInteger(count));
-  UNPROTECT(1);
-
-  return result;
+  return ScalarInteger(count);
 
 }/*SID*/

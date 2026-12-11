@@ -11,9 +11,8 @@ rbn(x, n = 1, \dots, debug = FALSE)
 }
 \arguments{
   \item{x}{an object of class \code{bn.fit}.}
-  \item{n}{a positive integer giving the number of observations to generate.}
-  \item{...}{additional arguments for the parameter estimation procedure, see
-    again \code{\link{bn.fit}} for details.}
+  \item{n}{a positive integer, the number of observations to generate.}
+  \item{\dots}{extra arguments, currently ignored with a warning.}
   \item{debug}{a boolean value. If \code{TRUE}, a lot of debugging output is
     printed. Otherwise, the function is completely silent.}
 }
@@ -34,8 +33,9 @@ rbn(x, n = 1, \dots, debug = FALSE)
 }
 \value{
 
-  A data frame with the same structure as the data originally used to fit the
-  parameters of the Bayesian network.
+  A data frame with one column for each node of \code{x}, in the same order:
+  factors for discrete nodes (ordered factors for ordinal nodes), with the
+  same levels as in \code{x}, and numeric vectors for all other nodes.
 
 }
 \references{
@@ -51,6 +51,7 @@ fitted = bn.fit(dag, learning.test)
 rbn(fitted, 5)
 }
 \author{Marco Scutari}
-\seealso{\code{\link{cpdist}}.}
+\seealso{\code{\link{bn.fit}}, \code{\link{custom.fit}},
+  \code{\link{cpdist}}.}
 \keyword{inference}
 \keyword{simulation}

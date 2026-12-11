@@ -14,8 +14,6 @@ semiparametric.tests = c("sp-mi", "sp-x2")
 resampling.tests = c("mc-mi", "smc-mi", "mc-x2", "smc-x2", "mc-mi-g",
   "smc-mi-g", "mc-cor", "smc-cor", "mc-zf", "smc-zf", "mc-jt", "smc-jt",
   semiparametric.tests)
-asymptotic.tests = c("mi", "mi-adf", "mi-g", "x2", "x2-adf", "zf", "jt",
-  "mi-sh", "mi-g-sh", "mi-cg")
 
 test.labels = c(
   "mi" = "Mutual Information (disc.)",
@@ -88,9 +86,11 @@ available.continuous.scores =
 available.mixedcg.scores =
   c("loglik-cg", "aic-cg", "bic-cg", "ebic-cg", "pred-loglik-cg", "nal-cg",
     "pnal-cg")
-available.counts.scores =
-  c("loglik-zihp", "loglik-zinb", "aic-zihp", "bic-zihp", "aic-zinb",
-    "bic-zinb", "nal-zihp", "nal-zinb", "pnal-zihp", "pnal-zinb")
+available.zihp.scores =
+  c("loglik-zihp", "aic-zihp", "bic-zihp", "nal-zihp", "pnal-zihp")
+available.zinb.scores =
+  c("loglik-zinb", "aic-zinb", "bic-zinb", "nal-zinb", "pnal-zinb")
+available.counts.scores = c(available.zihp.scores, available.zinb.scores)
 available.omnibus.scores = c("custom-score")
 available.scores = c(available.discrete.scores, available.continuous.scores,
   available.mixedcg.scores, available.counts.scores, available.omnibus.scores)
@@ -128,16 +128,16 @@ score.labels = c(
   "ebic-cg" = "eBIC (cond. Gauss.)",
   "nal-cg" = "Node-Average Likelihood (cond. Gauss.)",
   "pnal-cg" = "Penalized Node-Average Likelihood (cond. Gauss.)",
-  "loglik-zihp" = "Hyper-Poisson Likelihood",
-  "loglik-zinb" = "Negative Binomial Likelihood",
-  "aic-zihp" = "AIC (Hyper-Poisson)",
-  "bic-zihp" = "BIC (Hyper-Poisson)",
-  "aic-zinb" = "AIC (Neg. Bin.)",
-  "bic-zinb" = "BIC (Neg. Bin.)",
-  "nal-zihp" = "Node-Average Likelihood (Hyper-Poisson)",
-  "nal-zinb" = "Node-Average Likelihood (Neg. Bin.)",
-  "pnal-zihp" = "Penalized Node-Average Likelihood (Hyper-Poisson)",
-  "pnal-zinb" = "Penalized Node-Average Likelihood (Neg. Bin.)",
+  "loglik-zihp" = "ZI Hyper-Poisson Likelihood",
+  "loglik-zinb" = "ZI Negative Binomial Likelihood",
+  "aic-zihp" = "AIC (ZI Hyper-Poisson)",
+  "bic-zihp" = "BIC (ZI Hyper-Poisson)",
+  "aic-zinb" = "AIC (ZI Neg. Bin.)",
+  "bic-zinb" = "BIC (ZI Neg. Bin.)",
+  "nal-zihp" = "Node-Average Likelihood (ZI Hyper-Poisson)",
+  "nal-zinb" = "Node-Average Likelihood (ZI Neg. Bin.)",
+  "pnal-zihp" = "Penalized Node-Average Likelihood (ZI Hyper-Poisson)",
+  "pnal-zinb" = "Penalized Node-Average Likelihood (ZI Neg. Bin.)",
   "custom-score" = "User-Provided Score Function"
 )
 
@@ -210,7 +210,7 @@ mi.estimator.tests = c(
 
 #-- structure learning algorithms ---------------------------------------------#
 markov.blanket.algorithms =
-  c("gs", "iamb", "fast.iamb", "inter.iamb", "iamb.fdr")
+  c("gs", "iamb", "inter.iamb", "iamb.fdr")
 local.search.algorithms = c("pc.stable", "mmpc", "si.hiton.pc", "hpc")
 constraint.based.algorithms =
   c(markov.blanket.algorithms, local.search.algorithms)
@@ -228,7 +228,6 @@ learning.labels = c(
   "pc.stable" = "PC (Stable)",
   "gs" = "Grow-Shrink",
   "iamb" = "IAMB",
-  "fast.iamb" = "Fast-IAMB",
   "inter.iamb" = "Inter-IAMB",
   "iamb.fdr" = "IAMB-FDR",
   "rnd" = "random/generated",
@@ -250,7 +249,7 @@ learning.labels = c(
 
 learning.extra.args = list(
   "hc" = c("max.iter", "maxp", "restart", "perturb"),
-  "tabu" = c("max.iter", "maxp", "tabu", "max.tabu"),
+  "tabu" = c("max.iter", "maxp", "tabu", "max.tabu", "restart", "perturb"),
   "chow.liu" = character(0),
   "tree.bayes" = c("estimator", "root")
 )
@@ -488,27 +487,3 @@ graphviz.network.diff.extra.args = list(
   "from-first" = c("tp.col", "tp.lty", "tp.lwd", "fp.col", "fp.lty", "fp.lwd",
                    "fn.col", "fn.lty", "fn.lwd", "show.first")
 )
-
-#-- functions to manipulate the global test counter from R --------------------#
-# global test counter.
-reset.test.counter = function() {
-
-  invisible(.Call(call_reset_test_counter))
-
-}#RESET.TEST.COUNTER
-
-increment.test.counter = function(i = 1) {
-
-  if (!is.real.number(i))
-    stop("the increment must be a single real number.")
-
-  invisible(.Call(call_increment_test_counter, i))
-
-}#INCREMENT.TEST.COUNTER
-
-test.counter = function() {
-
-  return(.Call(call_get_test_counter))
-
-}#TEST.COUNTER
-

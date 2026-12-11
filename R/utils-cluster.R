@@ -13,7 +13,7 @@ check.cluster = function(cluster) {
     return(NULL)
   if (!is(cluster, "cluster"))
     stop("cluster is not a valid cluster object.")
-  check.and.load.package("parallel")
+
   if (!isClusterRunning(cluster))
     stop("the cluster is stopped.")
 

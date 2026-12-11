@@ -1,54 +1,42 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
 #include "../core/uppertriangular.h"
-#include "../math/linear.algebra.h"
 
-/* Beware: this function is based on the assumption that each arc is unique
- * in the arc set; otherwise the counter may be wrong, leading to false
- * negatives. */
-
-/* determine whether a graph is DAG or a PDAG/UG. */
+/* determine whether a graph is completely directed; arcs must be unique, or
+ * undirected arcs are reported for duplicates. */
 SEXP completely_directed(SEXP arcs, SEXP nodes) {
 
-int i = 0, nrow = length(arcs)/2, n = LENGTH(nodes);
+int i = 0, k = 0, nrow = length(arcs) / 2, n = length(nodes);
 int *a = NULL;
-short int *checklist = NULL;
+bool *checklist = NULL, directed = TRUE;
 SEXP try;
 
   /* match the node labels in the arc set. */
   PROTECT(try = match(nodes, arcs, 0));
   a = INTEGER(try);
 
-  /* allocate and initialize the checklist. */
-  checklist = Calloc1D(UPTRI_MATRIX(n), sizeof(short int));
+  checklist = Calloc1D(UPTRI_MATRIX(n), sizeof(bool));
 
   for (i = 0; i < nrow; i++) {
 
-    if (checklist[UPTRI(a[CMC(i, 0, nrow)], a[CMC(i, 1, nrow)], n)] == 0) {
+    k = UPTRI(a[CMC(i, 0, nrow)], a[CMC(i, 1, nrow)], n);
 
-      /* this arc is not present in the checklist; add it. */
-      checklist[UPTRI(a[CMC(i, 0, nrow)], a[CMC(i, 1, nrow)], n)] = 1;
+    /* this arc or its opposite is in the checklist: undirected arc. */
+    if (checklist[k]) {
 
-    }/*THEN*/
-    else {
-
-      /* this arc or its opposite already present in the checklist; the graph
-       * has at least an undirected arc, so return FALSE. */
-      UNPROTECT(1);
-
-      Free1D(checklist);
-
-      return ScalarLogical(FALSE);
+      directed = FALSE;
+      break;
 
     }/*THEN*/
+
+    checklist[k] = TRUE;
 
   }/*FOR*/
 
+  Free1D(checklist);
   UNPROTECT(1);
 
-  Free1D(checklist);
-
-  return ScalarLogical(TRUE);
+  return ScalarLogical(directed);
 
 }/*COMPLETELY_DIRECTED*/
 

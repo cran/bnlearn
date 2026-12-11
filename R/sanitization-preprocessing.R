@@ -105,18 +105,13 @@ check.ibreaks = function(ibreaks, breaks, data) {
 }#CHECK.IBREAKS
 
 # check the method used to deduplicate the data.
-check.deduplication.method = function(method, data) {
-
-  metadata = attr(data, "metadata")
+check.deduplication.method = function(method) {
 
   if (!missing(method) && !is.null(method)) {
 
     check.label(method, choices = available.deduplication.methods,
       labels = deduplication.labels, argname = "deduplication method",
       see = "dedup")
-
-    if ((method == "cor") && (metadata$type != "continuous"))
-      stop("method 'cor' may only be used with continuous data.")
 
     return(method)
 

@@ -11,6 +11,7 @@ path.exists = function(x, from, to, direct = TRUE, underlying.graph = FALSE,
   if (identical(from, to))
     stop("'from' and 'to' must be different from each other.")
 
+  check.logical(direct)
   check.logical(underlying.graph)
   check.logical(debug)
 
@@ -97,6 +98,10 @@ valid.cpdag = function(x, debug = FALSE) {
   check.bn.or.fit(x)
   check.logical(debug)
 
+  # go back to the network structure if needed.
+  if (is(x, "bn.fit"))
+    x = bn.net(x)
+
   valid.cpdag.backend(x = x, debug = debug)
 
 }#VALID.CPDAG
@@ -174,10 +179,15 @@ node.ordering = function(x, debug = FALSE) {
 
   check.bn.or.fit(x)
   check.logical(debug)
-  # no model string if the graph is partially directed.
-  if (is(x, "bn"))
+  # there is no ordering if the graph is partially directed or has cycles.
+  if (is(x, "bn")) {
+
     if (!is.completely.directed(x))
       stop("the graph is only partially directed.")
+    if (!is.acyclic(x$arcs, names(x$nodes), directed = TRUE))
+      stop("the graph contains cycles.")
+
+  }#THEN
 
   topological.ordering(x, debug = debug)
 
@@ -187,7 +197,7 @@ node.ordering = function(x, debug = FALSE) {
 ordering2blacklist = function(nodes) {
 
   if (is(nodes, "bn") || is(nodes, "bn.fit"))
-    nodes = topological.ordering(nodes)
+    nodes = node.ordering(nodes)
 
   # check the node labels.
   check.nodes(nodes)
@@ -209,8 +219,8 @@ tiers2blacklist = function(tiers) {
 # generate a blacklist containing all arcs between nodes in a set.
 set2blacklist = function(set) {
 
-  if (!is.string.vector(set))
-    stop("'set' should be a character vector, the labels of the nodes.")
+  # check the node labels; an empty set gives an empty blacklist.
+  check.nodes(set, min.nodes = 0)
 
   # create the blacklist, excluding loops.
   bl = expand.grid(from = set, to = set, stringsAsFactors = FALSE)
@@ -304,7 +314,7 @@ perturb = function(x, nops, ops = c("set", "drop", "reverse"), maxp = Inf,
 
   check.bn(x)
   nops = check.max.iter(nops)
-  maxp = check.maxp(maxp, nnodes = length(x$nodes))
+  maxp = check.maxp(maxp, nodes = names(x$nodes))
   ops = check.perturb.ops(ops)
   check.logical(debug)
 
@@ -315,8 +325,8 @@ perturb = function(x, nops, ops = c("set", "drop", "reverse"), maxp = Inf,
 
   # apply the perturbations.
   x = perturb.backend(x, iter = nops, ops = ops, nodes = nodes,
-        amat = arcs2amat(x$arcs, nodes), whitelist = x$learning$whitelist,
-        blacklist = x$learning$blacklist, maxp = maxp, debug = debug)
+        whitelist = x$learning$whitelist, blacklist = x$learning$blacklist,
+        maxp = maxp, debug = debug)
 
   # clean up and update the cached network information.
   x$nodes = cache.structure(nodes, arcs = x$arcs)
@@ -325,3 +335,66 @@ perturb = function(x, nops, ops = c("set", "drop", "reverse"), maxp = Inf,
   return(x)
 
 }#PERTURB
+
+# frontend for formulas that count various types of graphs.
+count.graphs = function(type = "all-dags", ..., debug = FALSE) {
+
+  check.and.load.package("gmp")
+
+  # check the label describing which graphs to count.
+  check.label(type, choices = available.enumerations, argname = "graph type",
+    see = "count.graphs")
+
+  check.logical(debug)
+
+  # extract the additional arguments.
+  extra.args = check.enumeration.args(type, extra = list(...))
+
+  if (type == "all-dags") {
+
+    # count all directed acyclic graphs with N nodes.
+    how.many = count.all.dags(all.N = extra.args[["nodes"]], debug = debug)
+
+  }#THEN
+  else if (type == "dags-disregarding-one-arc") {
+
+    # count the number of directed acyclic graphs that are identical but for
+    # the state of one possible arc between a set of labelled nodes.
+    how.many = count.disregarding.one.arc(all.N = extra.args[["nodes"]],
+                 debug = debug)
+
+  }#THEN
+  else if (type == "dags-given-ordering") {
+
+    # count the number of directed acyclic graphs that satisfy a given
+    # topological ordering.
+    how.many = count.by.topological.ordering(all.N = extra.args[["nodes"]],
+                 debug = debug)
+
+  }#THEN
+  else if (type == "dags-with-k-roots") {
+
+    # count the number of directed acyclic graphs that have k roots.
+    how.many = count.by.roots(all.N = extra.args[["nodes"]],
+                 k = extra.args[["k"]], debug = debug)
+
+  }#THEN
+  else if (type == "dags-with-r-arcs") {
+
+    # count the number of directed acyclic graphs that have r arcs.
+    how.many = count.by.arcs(all.N = extra.args[["nodes"]],
+                 r = extra.args[["r"]], debug = debug)
+
+  }#THEN
+  else if (type == "dags-in-equivalence-class") {
+
+    # count the number of directed acyclic graphs in the equivalence class.
+    how.many = count.by.equivalence.class(eqclass = extra.args[["eqclass"]],
+                 debug = debug)
+
+  }#THEN
+
+  return(how.many)
+
+}#COUNT.GRAPHS
+

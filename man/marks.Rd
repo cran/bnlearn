@@ -4,7 +4,8 @@
 \title{Examination marks data set}
 \description{
 
-  Examination marks of 88 students on five different topics, from Mardia (1979).
+  Examination marks of 88 students on five different topics, from Mardia, Kent
+  and Bibby (1979).
 
 }
 \usage{
@@ -12,8 +13,8 @@ data(marks)
 }
 \format{
 
-  The \code{marks} data set contains the following variables, one for each
-  topic in the examination:
+  The \code{marks} data set contains 88 observations of the following 5 numeric
+  variables, one for each topic in the examination:
   \itemize{
 
     \item \code{MECH} (\emph{mechanics})
@@ -24,7 +25,7 @@ data(marks)
 
   }
 
-  All are measured on the same scale (0-100).
+  All are measured on the same scale, from 0 to 100.
 
 }
 \source{

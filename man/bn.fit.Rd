@@ -19,22 +19,27 @@ bn.net(x)
 \arguments{
   \item{x}{an object of class \code{bn} (for \code{bn.fit()} and
     \code{custom.fit()}) or an object of class \code{bn} or \code{bn.fit} (for
-    \code{bn.net}).}
-  \item{data}{a data frame containing the variables in the model.}
-  \item{cluster}{an optional cluster object from package \pkg{parallel}.}
-  \item{dist}{a named list, with element for each node of \code{x}. See below.}
-  \item{method}{a character string, see below for details.}
-  \item{...}{additional arguments for the parameter estimation procedure, see
+    \code{bn.net()}).}
+  \item{data}{a data frame containing the variables in the model. Missing
+    values are allowed.}
+  \item{cluster}{an optional cluster object from package \pkg{parallel}. If
+    specified, debugging output is disabled.}
+  \item{dist}{a named list, with an element for each node of \code{x}. See
     below.}
+  \item{method}{a character string, the label of the parameter estimator. See
+    below for details. The default is \code{"mle"} for discrete data,
+    \code{"mle-g"} for continuous data and \code{"mle-cg"} for a mixture of
+    the two.}
+  \item{\dots}{additional arguments for the parameter estimator. See below.}
   \item{ordinal}{a vector of character strings, the labels of the discrete
     nodes which should be saved as ordinal random variables
-    (\code{bn.fit.onode}) instead of unordered  factors (\code{bn.fit.dnode}).}
+    (\code{bn.fit.onode}) instead of unordered factors (\code{bn.fit.dnode}).}
   \item{keep.fitted}{a boolean value. If \code{TRUE}, the object returned by
-    \code{bn.fit} will contain fitted values and residuals for all Gaussian and
-    conditional Gaussian nodes, and the configurations of the discrete parents
-    for conditional Gaussian nodes.}
+    \code{bn.fit} will contain fitted values and residuals for all Gaussian,
+    conditional Gaussian and zero-inflated nodes, and the configurations of
+    the discrete parents for conditional Gaussian nodes.}
   \item{debug}{a boolean value. If \code{TRUE}, a lot of debugging output is
-    printed. Otherwise the function is completely silent.}
+    printed. Otherwise, the function is completely silent.}
 }
 \details{
 
@@ -53,12 +58,12 @@ bn.net(x)
 
     \item \code{"mle"}: the maximum likelihood estimator for conditional
       probabilities.
-    \item \code{"bayes"}: the classic Bayesian posterior estimator with a uniform
-      prior matching that in the Bayesian Dirichlet equivalent (\code{"bde"})
-      score.
+    \item \code{"bayes"}: the classic Bayesian posterior estimator with a
+      uniform prior matching that in the Bayesian Dirichlet equivalent
+      (\code{"bde"}) score.
     \item \code{"hdir"}: the hierarchical Dirichlet posterior estimator for
       related data sets from Azzimonti, Corani and Zaffalon (2019).
-    \item \code{"hard-em"}: the Expectation-Maximimation implementation of the
+    \item \code{"hard-em"}: the Expectation-Maximisation implementation of the
       estimators above.
 
   }
@@ -69,8 +74,8 @@ bn.net(x)
 
     \item \code{"mle-g"}: the maximum likelihood estimator for least squares
       regression models.
-    \item \code{"hard-em-g"}: the Expectation-Maximisation implementation of the
-      estimators above.
+    \item \code{"hard-em-g"}: the Expectation-Maximisation implementation of
+      the estimators above.
 
   }
 
@@ -80,8 +85,8 @@ bn.net(x)
 
     \item \code{"mle-cg"}: a combination of the maximum likelihood estimators
       \code{"mle"} and \code{"mle-g"}.
-    \item \code{"hard-em-cg"}: the Expectation-Maximisation implementation of the
-      estimators above.
+    \item \code{"hard-em-cg"}: the Expectation-Maximisation implementation of
+      the estimators above.
 
   }
 
@@ -90,13 +95,11 @@ bn.net(x)
   \itemize{
 
     \item \code{"mle-zihp"}: the maximum likelihood estimator for zero-inflated
-      hyper-Poisson regression models, computed by expectation-maximization with
+      hyper-Poisson regression models, computed by expectation-maximisation with
       the generalised linear model components fitted by iteratively reweighted
       least squares.
-    \item \code{"mle-zinb"}: the maximum likelihood estimator for zero-inflated
-      negative binomial regression models, computed by expectation-maximization
-      with the generalised linear model components fitted by iteratively
-      reweighted least squares.
+    \item \code{"mle-zinb"}: the same for zero-inflated negative binomial
+      regression models.
 
   }
 
@@ -105,29 +108,32 @@ bn.net(x)
   \itemize{
 
     \item \code{iss}: a numeric value, the imaginary sample size used by the
-      \code{"bayes"} method to estimate the conditional probability tables
-      associated with discrete nodes (see \code{\link{score}} for details).
+      \code{"bayes"} and \code{"hdir"} methods to estimate the conditional
+      probability tables associated with discrete nodes (see
+      \code{\link{score}} for details). The default value is \code{1}.
 
     \item \code{replace.unidentifiable}: a boolean value. If \code{TRUE} and
       \code{method} is a maximum likelihood estimator, unidentifiable parameters
       are replaced by zeroes (in the case of regression coefficients and
-      standard errors in Gaussian and conditional Gaussian nodes) or by uniform
-      conditional probabilities (in discrete nodes).
+      residual standard deviations in Gaussian and conditional Gaussian nodes)
+      or by uniform conditional probabilities (in discrete nodes).
 
       If \code{FALSE} (the default), the conditional probabilities in the local
       distributions of discrete nodes have a maximum likelihood estimate of
       \code{NaN} for all parent configurations that are not observed in
       \code{data}. Similarly, regression coefficients are set to \code{NA}
-      if the linear regressions correspoinding to the local distributions of
+      if the linear regressions corresponding to the local distributions of
       continuous nodes are singular. Such missing values propagate to the
       results of functions such as \code{predict()}.
 
     \item \code{alpha0}: a positive number, the amount of information pooling
-      between the related data sets in the \code{"hdir"} estimator.
+      between the related data sets in the \code{"hdir"} estimator. The default
+      value is \code{1}.
 
     \item \code{group}: a character string, the label of the node with the
-      grouping of the observations into the related data sets in the \code{"hdir"}
-      estimator.
+      grouping of the observations into the related data sets in the
+      \code{"hdir"} estimator. It must be a root node and a parent of all the
+      other nodes.
 
     \item \code{impute} and \code{impute.args}: a character string, the label of
       the imputation method (and its arguments) used by \code{"hard-em"},
@@ -136,54 +142,57 @@ bn.net(x)
       \code{impute()}.
 
     \item \code{fit} and \code{fit.args}: a character string, the label of the
-      parameter estimation method used by \code{"hard-em"}, \code{"hard-em-g"} and
-      \code{"hard-em-cg"} to estimate the parameters in the \emph{maximisation}
-      step. The default method is the same as for \code{bn.fit()}.
+      parameter estimation method used by \code{"hard-em"}, \code{"hard-em-g"}
+      and \code{"hard-em-cg"} to estimate the parameters in the
+      \emph{maximisation} step. The default method is the same as for
+      \code{bn.fit()}.
 
     \item \code{loglik.threshold}: a non-negative numeric value, the minimum
       improvement threshold to continue iterating in \code{"hard-em"},
-      \code{"hard-em-g"} and \code{"hard-em-cg"}. The threshold is defined as the
-      relative likelihood improvement divided by the sample size of \code{data},
-      and defaults to \code{1e-3}. Setting it to zero means that iterations stop
-      only when the improvement is negative, which can happen due to stochastic
-      noise if the imputation of missing data uses approximate inference.
+      \code{"hard-em-g"} and \code{"hard-em-cg"}. The threshold is defined as
+      the relative likelihood improvement divided by the sample size of
+      \code{data}. The default value is \code{1e-3}. Setting it to zero means
+      that iterations stop only when the improvement is negative, which can
+      happen due to stochastic noise if the imputation of missing data uses
+      approximate inference.
 
     \item \code{params.threshold}: a non-negative numeric value, the minimum
       maximum relative change in the parameter values to continue iterating in
-      \code{"hard-em"}, \code{"hard-em-g"} and \code{"hard-em-cg"}. The threshold is
-      defined as the maximum difference between parameter values, divided
-      by the parameter value in the latest iteration. The default value is
-      \code{1e-3}.
+      \code{"hard-em"}, \code{"hard-em-g"} and \code{"hard-em-cg"}. The
+      threshold is defined as the maximum difference between parameter values,
+      divided by the parameter value in the latest iteration. The default value
+      is \code{1e-3}.
 
-    \item \code{max.iter}: a positive integer value, the maximum number of
-      iterations in \code{"hard-em"}, \code{"hard-em-g"} and \code{"hard-em-cg"}. The
-      default value is \code{5}.
+    \item \code{max.iter}: a positive integer, the maximum number of
+      iterations in \code{"hard-em"}, \code{"hard-em-g"} and
+      \code{"hard-em-cg"}. The default value is \code{5}.
 
     \item \code{start}: a \code{bn.fit} object, the fitted network used to
-      initialise the \code{"hard-em"}, \code{"hard-em-g"} and \code{"hard-em-cg"}
-      estimators. The default is to use the \code{bn.fit} object obtained from
+      initialise the \code{"hard-em"}, \code{"hard-em-g"} and
+      \code{"hard-em-cg"} estimators. The default is to use the \code{bn.fit}
+      object obtained from
       \code{x} with the default parameter estimator for the data, which will use
       locally complete data to fit the local distributions.
 
     \item \code{newdata}: a data frame, a separate set of data used to assess
       the convergence of the \code{"hard-em"}, \code{"hard-em-g"} and
-      \code{"hard-em-cg"} estimators. The data in \code{data} are used by default
-      for this purpose.
+      \code{"hard-em-cg"} estimators. The data in \code{data} are used by
+      default for this purpose.
 
-    \item \code{em.max.iter}: a positive integer value, the maximum number of
-      expectation-maximization iterations in the \code{"mle-zihp"} and
+    \item \code{em.max.iter}: a positive integer, the maximum number of
+      expectation-maximisation iterations in the \code{"mle-zihp"} and
       \code{"mle-zinb"} estimators. The default value is \code{100}.
 
     \item \code{em.tol}: a non-negative numeric value, the relative convergence
       tolerance (on both the log-likelihood and the parameters) of the
-      expectation-maximization iteration in the \code{"mle-zihp"} and
+      expectation-maximisation iteration in the \code{"mle-zihp"} and
       \code{"mle-zinb"} estimators. The default value is \code{1e-8}.
 
-    \item \code{m.step}: a character string, either \code{"full"} (the default) to
-      re-fit each generalised linear model component to convergence in every
+    \item \code{m.step}: a character string, either \code{"full"} (the default)
+      to re-fit each generalised linear model component to convergence in every
       maximisation step, or \code{"one-step"} to take a single iteratively
-      reweighted least squares step per iteration (a cheaper generalized-EM update)
-      in the \code{"mle-zihp"} and \code{"mle-zinb"} estimators.
+      reweighted least squares step per iteration (a cheaper generalised-EM
+      update) in the \code{"mle-zihp"} and \code{"mle-zinb"} estimators.
 
   }
 
@@ -194,10 +203,11 @@ bn.net(x)
   \itemize{
 
     \item For a discrete node (class \code{bn.fit.dnode} or
-      \code{bn.fit.onode}), the new parameters must be in a \code{table} object.
+      \code{bn.fit.onode}), the new parameters must be in a \code{table}, a
+      matrix or a multidimensional array.
     \item For a Gaussian node (class \code{bn.fit.gnode}), the new parameters
       can be defined either by an \code{lm}, \code{glm} or \code{pensim} object
-      (the latter is from the \code{penalized} package) or in a list with
+      (the last is from the \code{penalized} package) or in a list with
       elements named \code{coef}, \code{sd} and optionally \code{fitted} and
       \code{resid}.
     \item For a conditional Gaussian node (class \code{bn.fit.cgnode}), the new
@@ -214,7 +224,7 @@ bn.net(x)
       \code{fitted} and \code{resid}.
     \item For a zero-inflated negative binomial node (class
       \code{bn.fit.zinbnode}), the new parameters can be defined by a list with
-      elements named \code{inflation}, \code{intensity}, \code{dispersion} and
+      elements named \code{inflation}, \code{prsucc}, \code{failures} and
       optionally \code{fitted} and \code{resid}.
 
   }
@@ -246,18 +256,20 @@ bn.net(x)
 }
 \value{
 
-  \code{bn.fit()} and \code{custom.fit()}returns an object of class
+  \code{bn.fit()} and \code{custom.fit()} return an object of class
   \code{bn.fit}, \code{bn.net()} an object of class \code{bn}. See
-  \code{\link{bn class}} and \code{\link{bn.fit class}} for details.
+  \code{\link{bn-class}} and \code{\link{bn.fit-class}} for details.
 
 }
 \seealso{
-  \code{\link{bn.fit utilities}}, \code{\link{bn.fit plots}}.
+  \code{\link{bn.fit-class}}, \code{\link{bn.fit utilities}},
+  \code{\link{bn.fit plots}},
+  \code{\link{impute}}, \code{\link{structural.em}}.
 }
 \references{
 
   Azzimonti L, Corani G, Zaffalon M (2019). "Hierarchical Estimation of
-    Parameters in Bayesian Networks."  \emph{Computational Statistics & Data
+    Parameters in Bayesian Networks." \emph{Computational Statistics & Data
     Analysis}, \strong{137}:67--91.
 
 }

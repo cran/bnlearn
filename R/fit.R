@@ -50,13 +50,13 @@ bn.fit.backend = function(x, data, cluster = NULL, method, extra.args,
 bn.fit.backend.discrete = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
-  # store the labels of the parents and the children to get them only once.
+  # look up the parent and children labels.
   parents = dag$nodes[[node]]$parents
   children = dag$nodes[[node]]$children
   # is the data an ordered or unordered factor?
   ordered.factor = is(data[, node], "ordered")
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
+  # should we fill in unidentifiable parameter estimates with a default value?
+  replace = isTRUE(extra.args$replace.unidentifiable)
 
   if (debug) {
 
@@ -68,16 +68,12 @@ bn.fit.backend.discrete = function(dag, node, data, method, extra.args,
 
   }#THEN
 
-  # the "method" argument is not used explicity, but if "mle" the imaginary
-  # sample size is not defined and thus is read as NULL.
-  cptable =
-    .Call("call_classic_discrete_parameters",
-          data = data,
-          node = node,
-          parents = parents,
-          iss = extra.args$iss,
-          replace.unidentifiable = isTRUE(extra.args$replace.unidentifiable),
-          missing = !all(complete.nodes[c(node, parents)]))
+  cptable = .Call("call_classic_discrete_parameters",
+                  data = data,
+                  node = node,
+                  parents = parents,
+                  iss = extra.args$iss,
+                  replace.unidentifiable = replace)
 
   # this is to preserve the ordering of the factor.
   class = ifelse(ordered.factor, "bn.fit.onode", "bn.fit.dnode")
@@ -99,13 +95,12 @@ bn.fit.backend.discrete = function(dag, node, data, method, extra.args,
 bn.fit.backend.hierarchical = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
+  # look up the parent, children and group labels.
   group = extra.args$group
   parents = setdiff(dag$nodes[[node]]$parents, group)
   children = dag$nodes[[node]]$children
   # is the data an ordered or unordered factor?
   ordered.factor = is(data[, node], "ordered")
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
 
   if (debug) {
 
@@ -140,7 +135,6 @@ bn.fit.backend.hierarchical = function(dag, node, data, method, extra.args,
           group = group,
           alpha0 = extra.args$alpha0,
           iss = extra.args$iss,
-          missing = !all(complete.nodes[c(node, parents, group)]),
           debug = debug)
 
   # this is to preserve the ordering of the factor.
@@ -163,11 +157,11 @@ bn.fit.backend.hierarchical = function(dag, node, data, method, extra.args,
 bn.fit.backend.continuous = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
-  # store the labels of the parents and the children to get them only once.
+  # look up the parent and children labels.
   parents = dag$nodes[[node]]$parents
   children = dag$nodes[[node]]$children
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
+  # should we fill in unidentifiable parameter estimates with a default value?
+  replace = isTRUE(extra.args$replace.unidentifiable)
 
   if (debug) {
 
@@ -179,16 +173,12 @@ bn.fit.backend.continuous = function(dag, node, data, method, extra.args,
 
   }#THEN
 
-  # the key elements found in an lm object: coefficients, fitted values and
-  # residuals, plus the standard error.
-  lmreg =
-    .Call("call_gaussian_ols_parameters",
-          data = data,
-          node = node,
-          parents = parents,
-          keep.fitted = keep.fitted,
-          replace.unidentifiable = isTRUE(extra.args$replace.unidentifiable),
-          missing = !all(complete.nodes[c(node, parents)]))
+  lmreg = .Call("call_gaussian_ols_parameters",
+                data = data,
+                node = node,
+                parents = parents,
+                keep.fitted = keep.fitted,
+                replace.unidentifiable = replace)
 
   structure(c(list(node = node, parents = parents, children = children),
     lmreg), class = "bn.fit.gnode")
@@ -199,17 +189,17 @@ bn.fit.backend.continuous = function(dag, node, data, method, extra.args,
 bn.fit.backend.mixedcg = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
   # cache the node's data.
   node.data = data[, node]
+  # should we fill in unidentifiable parameter estimates with a default value?
+  replace = isTRUE(extra.args$replace.unidentifiable)
 
   # discrete nodes are parameterized by CPTs.
   if (is(node.data, "factor"))
     return(bn.fit.backend.discrete(dag = dag, node = node, data = data,
       method = "mle", extra.args = extra.args, debug = debug))
 
-  # store the labels of the parents and the children to get them only once.
+  # look up the parent and children labels.
   parents = dag$nodes[[node]]$parents
   children = dag$nodes[[node]]$children
 
@@ -239,7 +229,7 @@ bn.fit.backend.mixedcg = function(dag, node, data, method, extra.args,
     else {
 
       continuous.parents = names(which(sapply(parents.data, is.numeric)))
-      discrete.parents = parents[parents %!in% continuous.parents]
+      discrete.parents = parents[parents %notin% continuous.parents]
       configs = configurations(parents.data[discrete.parents])
 
       if (debug) {
@@ -252,8 +242,7 @@ bn.fit.backend.mixedcg = function(dag, node, data, method, extra.args,
 
       }#THEN
 
-      # perform a linear regression for each configuration of the discrete
-      # parents.
+      # a linear regression for each configuration of the discrete parents.
       lmreg =
         .Call("call_mixture_gaussian_ols_parameters",
               data = data,
@@ -261,8 +250,7 @@ bn.fit.backend.mixedcg = function(dag, node, data, method, extra.args,
               parents = continuous.parents,
               configs = configs,
               keep.fitted = keep.fitted,
-              replace.unidentifiable = isTRUE(extra.args$replace.unidentifiable),
-              missing = !all(complete.nodes[c(node, parents)]))
+              replace.unidentifiable = replace)
 
       structure(c(list(node = node, parents = parents, children = children,
         dparents = which(parents %in% discrete.parents),
@@ -416,11 +404,11 @@ bn.fit.backend.hard.em = function(x, data, cluster, extra.args, keep.fitted,
 bn.fit.backend.zihpoisson = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
-  # store the labels of the parents and the children to get them only once.
+  # look up the parent and children labels.
   parents = dag$nodes[[node]]$parents
   children = dag$nodes[[node]]$children
+  # should we fill in unidentifiable parameter estimates with a default value?
+  replace = isTRUE(extra.args$replace.unidentifiable)
 
   if (debug) {
 
@@ -431,35 +419,31 @@ bn.fit.backend.zihpoisson = function(dag, node, data, method, extra.args,
 
   }#THEN
 
-  estimates =
-    .Call("call_zero_inflated_hyperpoisson_parameters",
-        node = node,
-        parents = parents,
-        dag = dag,
-        data = data,
-        keep.fitted = keep.fitted,
-        replace.unidentifiable = isTRUE(extra.args$replace.unidentifiable),
-        missing = !all(complete.nodes[c(node, parents)]),
-        em.max.iter = as.integer(extra.args$em.max.iter),
-        em.tol = as.numeric(extra.args$em.tol),
-        one.step = isTRUE(extra.args$m.step == "one-step")
-    )
+  estimates = .Call("call_zero_inflated_hyperpoisson_parameters",
+                    node = node,
+                    parents = parents,
+                    dag = dag,
+                    data = data,
+                    keep.fitted = keep.fitted,
+                    replace.unidentifiable = replace,
+                    em.max.iter = as.integer(extra.args$em.max.iter),
+                    em.tol = as.numeric(extra.args$em.tol),
+                    one.step = isTRUE(extra.args$m.step == "one-step"))
 
   structure(c(list(node = node, parents = parents, children = children),
     estimates), class = "bn.fit.zihpnode")
 
 }#BN.FIT.BACKEND.ZIHPOISSON
 
-# maximum likelihood parameter estimation for zero-inflated negative binomial
-# networks, by expectation-maximization with IRLS-fitted GLM components.
+# maximum likelihood parameter estimation for zero-inflated count networks.
 bn.fit.backend.zinegbin = function(dag, node, data, method, extra.args,
     keep.fitted = TRUE, debug = FALSE) {
 
-  # which nodes do not have missing values?
-  complete.nodes = attr(data, "metadata")$complete.nodes
-  # store the labels of the parents and the children to get them only once.
+  # look up the parent and children labels.
   parents = dag$nodes[[node]]$parents
   children = dag$nodes[[node]]$children
+  # should we fill in unidentifiable parameter estimates with a default value?
+  replace = isTRUE(extra.args$replace.unidentifiable)
 
   if (debug) {
 
@@ -470,19 +454,16 @@ bn.fit.backend.zinegbin = function(dag, node, data, method, extra.args,
 
   }#THEN
 
-  estimates =
-    .Call("call_zero_inflated_negative_binomial_parameters",
-        node = node,
-        parents = parents,
-        dag = dag,
-        data = data,
-        keep.fitted = keep.fitted,
-        replace.unidentifiable = isTRUE(extra.args$replace.unidentifiable),
-        missing = !all(complete.nodes[c(node, parents)]),
-        em.max.iter = as.integer(extra.args$em.max.iter),
-        em.tol = as.numeric(extra.args$em.tol),
-        one.step = isTRUE(extra.args$m.step == "one-step")
-    )
+  estimates = .Call("call_zero_inflated_negative_binomial_parameters",
+                    node = node,
+                    parents = parents,
+                    dag = dag,
+                    data = data,
+                    keep.fitted = keep.fitted,
+                    replace.unidentifiable = replace,
+                    em.max.iter = as.integer(extra.args$em.max.iter),
+                    em.tol = as.numeric(extra.args$em.tol),
+                    one.step = isTRUE(extra.args$m.step == "one-step"))
 
   structure(c(list(node = node, parents = parents, children = children),
     estimates), class = "bn.fit.zinbnode")

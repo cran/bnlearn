@@ -71,7 +71,7 @@ read.foreign.backend = function(lines, format = "bif", filename, debug = FALSE) 
       warning("the node description of node ", m, " is missing, dropping.")
 
     # recompute fundamental quantities.
-    nodes = nodes[nodes %!in% bogus]
+    nodes = nodes[nodes %notin% bogus]
     nnodes = length(nodes)
 
   }#THEN
@@ -126,7 +126,7 @@ read.foreign.backend = function(lines, format = "bif", filename, debug = FALSE) 
       warning("node ", d, " have only one level, dropping.")
 
     # recompute some fundamental quantities.
-    nodes = nodes[nodes %!in% dummies]
+    nodes = nodes[nodes %notin% dummies]
     nnodes = length(nodes)
     description.start = description.start[nodes]
     cpt.start = cpt.start[nodes]
@@ -153,7 +153,7 @@ read.foreign.backend = function(lines, format = "bif", filename, debug = FALSE) 
 
   # separate root and non-root nodes.
   nonroot.nodes = names(parents)
-  root.nodes = nodes[nodes %!in% nonroot.nodes]
+  root.nodes = nodes[nodes %notin% nonroot.nodes]
 
   # create the empty bn.fit object.
   fitted = structure(vector(nnodes, mode = "list"), names = nodes)
@@ -659,7 +659,7 @@ bif.get.probabilities = function(node, start, lines, nodes.levels, parents,
     # the number of configurations.
     if (length(probs) != length(cfg))
       stop("the number of conditional distributions for node ", node,
-        " do not math the number of configurations of its parents")
+        " do not match the number of configurations of its parents")
     # check whether the number of configurations matches the expected number of
     # configurations given the parents' number of levels.
     expected.cfgs = prod(sapply(nodes.levels[parents[[node]]], length))
@@ -671,7 +671,7 @@ bif.get.probabilities = function(node, start, lines, nodes.levels, parents,
     if (any(not.prob)) {
 
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " is not a vector of probabilities.")
 
     }#THEN
@@ -682,7 +682,7 @@ bif.get.probabilities = function(node, start, lines, nodes.levels, parents,
       # if more than 1% of probability mass, let's assume that the conditional
       # probability distribution is misspecified.
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " does not sum to one.")
 
     }#THEN
@@ -695,7 +695,7 @@ bif.get.probabilities = function(node, start, lines, nodes.levels, parents,
     # check whether the conditional probability distributions have the right
     # number of elements
     if (any(lapply(probs, function(x) length(x)) != length(nodes.levels[[node]])))
-      stop("one of the conditional probability ditributions of node ", node,
+      stop("one of the conditional probability distributions of node ", node,
         " has the wrong number of elements.")
 
     node.cpt = table(seq(prod(sapply(dims, length))))
@@ -800,7 +800,7 @@ dsc.get.probabilities = function(node, start, lines, nodes.levels, parents,
     # the number of configurations.
     if (length(probs) != length(cfg))
       stop("the number of conditional distributions for node ", node,
-        " do not math the number of configurations of its parents")
+        " do not match the number of configurations of its parents")
     # check whether the number of configurations matches the expected number of
     # configurations given the parents' number of levels.
     expected.cfgs = prod(sapply(nodes.levels[parents[[node]]], length))
@@ -812,7 +812,7 @@ dsc.get.probabilities = function(node, start, lines, nodes.levels, parents,
     if (any(not.prob)) {
 
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " is not a vector of probabilities.")
 
     }#THEN
@@ -823,7 +823,7 @@ dsc.get.probabilities = function(node, start, lines, nodes.levels, parents,
       # if more than 1% of probability mass, let's assume that the conditional
       # probability distribution is misspecified.
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " does not sum to one.")
 
     }#THEN
@@ -836,7 +836,7 @@ dsc.get.probabilities = function(node, start, lines, nodes.levels, parents,
     # check whether the conditional probability distributions have the right
     # number of elements
     if (any(lapply(probs, function(x) length(x)) != nlevels))
-      stop("one of the conditional probability ditributions of node ", node,
+      stop("one of the conditional probability distributions of node ", node,
         " has the wrong number of elements.")
 
     node.cpt = table(seq(prod(sapply(dims, length))))
@@ -914,7 +914,7 @@ net.get.probabilities = function(node, start, lines, nodes.levels, parents,
 
     # check whether we have the expected number of conditional probabilities.
     if (length(probs) != prod(sapply(dims, length)))
-      stop("one of the conditional probability ditributions of node ", node,
+      stop("one of the conditional probability distributions of node ", node,
            " has the wrong number of elements.")
 
     probs = matrix(as.numeric(probs), byrow = TRUE, nrow = nconfigs)
@@ -924,7 +924,7 @@ net.get.probabilities = function(node, start, lines, nodes.levels, parents,
     if (any(not.prob)) {
 
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " is not a vector of probabilities.")
 
     }#THEN
@@ -935,7 +935,7 @@ net.get.probabilities = function(node, start, lines, nodes.levels, parents,
       # if more than 1% of probability mass, let's assume that the conditional
       # probability distribution is misspecified.
       not.prob = paste(which(not.prob), collapse = ", ")
-      stop("conditional probability ditribution(s) ", not.prob, " of node ",
+      stop("conditional probability distribution(s) ", not.prob, " of node ",
         node, " does not sum to one.")
 
     }#THEN

@@ -1,20 +1,19 @@
 #include "../include/rcore.h"
-#include "../core/sort.h"
+#include "sort.h"
+#include "math.functions.h"
 #include "../include/globals.h"
 
-/* a rudimental function like fmax() but for integer variables. */
+/* fmax() for integers. */
 int imax(int x, int y) {
 
   return (x > y) ? x : y;
 
 }/*IMAX*/
 
-/* a rudimental C implementation of which.max() for an int array. */
+/* a simple C implementation of which.max() for an int array. */
 int i_which_max(int *array, int length) {
 
-int i = 0, imax = -1;
-/* R defines NA_INTEGER as INT_MIN, so use the acutal smallest integer. */
-int max = INT_MIN + 1;
+int i = 0, imax = -1, max = 0;
 
   for (i = 0; i < length; i++) {
 
@@ -22,7 +21,7 @@ int max = INT_MIN + 1;
     if (array[i] == NA_INTEGER)
       continue;
 
-    if (array[i] > max) {
+    if ((imax < 0) || (array[i] > max)) {
 
       imax = i;
       max = array[i];
@@ -31,22 +30,19 @@ int max = INT_MIN + 1;
 
   }/*FOR*/
 
-  if (imax < 0) {
-
-    /* if all elements are NA/NaN return NA. */
+  /* if all elements are NA return NA. */
+  if (imax < 0)
     return NA_INTEGER;
-
-  }/*THEN*/
 
   return imax + 1;
 
 }/*I_WHICH_MAX*/
 
-/* a rudimental C implementation of which.max() for a double array. */
+/* a simple C implementation of which.max() for a double array. */
 int d_which_max(double *array, int length) {
 
 int i = 0, imax = -1;
-double max = R_NegInf;
+double max = 0;
 
   for (i = 0; i < length; i++) {
 
@@ -54,7 +50,7 @@ double max = R_NegInf;
     if (ISNAN(array[i]))
       continue;
 
-    if (array[i] > max) {
+    if ((imax < 0) || (array[i] > max)) {
 
       imax = i;
       max = array[i];
@@ -63,26 +59,19 @@ double max = R_NegInf;
 
   }/*FOR*/
 
-  if (imax < 0) {
-
-    /* if all elements are -Inf, return the first as the maximum. */
-    if (array[0] == R_NegInf)
-      return 1;
-
-    /* if all elements are NA/NaN return NA. */
+  /* if all elements are NA/NaN return NA. */
+  if (imax < 0)
     return NA_INTEGER;
-
-  }/*THEN*/
 
   return imax + 1;
 
 }/*D_WHICH_MAX*/
 
-/* a rudimental C implementation of which.max() for a long double array. */
+/* a simple C implementation of which.max() for a long double array. */
 int ld_which_max(long double *array, int length) {
 
 int i = 0, imax = -1;
-long double max = R_NegInf;
+long double max = 0;
 
   for (i = 0; i < length; i++) {
 
@@ -90,7 +79,7 @@ long double max = R_NegInf;
     if (ISNAN(array[i]))
       continue;
 
-    if (array[i] > max) {
+    if ((imax < 0) || (array[i] > max)) {
 
       imax = i;
       max = array[i];
@@ -99,16 +88,9 @@ long double max = R_NegInf;
 
   }/*FOR*/
 
-  if (imax < 0) {
-
-    /* if all elements are -Inf, return the first as the maximum. */
-    if (array[0] == R_NegInf)
-      return 1;
-
-    /* if all elements are NA/NaN return NA. */
+  /* if all elements are NA/NaN return NA. */
+  if (imax < 0)
     return NA_INTEGER;
-
-  }/*THEN*/
 
   return imax + 1;
 
@@ -118,18 +100,23 @@ long double max = R_NegInf;
 int all_max(double *array, int length, int *maxima, int *indexes,
     double *buf) {
 
-int i = 0, nmax = 0;
+int i = 0, nmax = 0, nvalid = 0;
 double tol = MACHINE_TOL;
 
-  /* make a safety copy of the array. */
-  memcpy(buf, array, length * sizeof(double));
+  /* copy the elements that are not NAs, which cannot be sorted. */
+  for (i = 0; i < length; i++) {
 
-  /* sort the elements of the array. */
-  d_sort(buf, indexes, length);
+    if (ISNAN(array[i]))
+      continue;
 
-  /* if both the first and the last element are NAs, then all elements are NAs
-   * and there is no maximum. */
-  if (ISNAN(buf[0]) && ISNAN(buf[length - 1])) {
+    buf[nvalid] = array[i];
+    indexes[nvalid] = indexes[i];
+    nvalid++;
+
+  }/*FOR*/
+
+  /* if all elements are NAs, there is no maximum. */
+  if (nvalid == 0) {
 
     for (i = 0; i < length; i++)
       maxima[i] = NA_INTEGER;
@@ -137,16 +124,19 @@ double tol = MACHINE_TOL;
 
   }/*THEN*/
 
+  /* sort the elements of the array. */
+  d_sort(buf, indexes, nvalid);
+
   /* count the number of maxima (considering numeric tolerance). */
-  for (i = length - 1; i >= 0; i--)
-    if (buf[i] < buf[length - 1] - tol)
+  for (i = nvalid - 1; i >= 0; i--)
+    if (buf[i] < buf[nvalid - 1] - tol)
       break;
 
   /* set the counter for the number of maxima. */
-  nmax = length - i - 1;
+  nmax = nvalid - i - 1;
 
   /* save the indexes of the maxima. */
-  memcpy(maxima, indexes + length - nmax, nmax * sizeof(int));
+  memcpy(maxima, indexes + nvalid - nmax, nmax * sizeof(int));
 
   return nmax;
 

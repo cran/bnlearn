@@ -45,6 +45,23 @@ check.cpq.args = function(fitted, event, extra.args, method, action) {
 
 }#CHECK.CPQ.ARGS
 
+# check that evidence in list format can be evaluated at all.
+check.evidence.evaluation = function(evidence) {
+
+  if (missing(evidence))
+    stop("evidence must be a list with elements named after the nodes in the graph.")
+
+  value = try(evidence, silent = TRUE)
+
+  if (is(value, "try-error"))
+    stop("evidence must be a list with elements named after the nodes in the ",
+      "graph, but evaluating it failed with: ",
+      conditionMessage(attr(value, "condition")))
+
+  return(value)
+
+}#CHECK.EVIDENCE.EVALUATION
+
 # check evidence in list format.
 check.evidence = function(evidence, graph, ideal.only = FALSE,
     counterfactual = FALSE) {
@@ -56,7 +73,7 @@ check.evidence = function(evidence, graph, ideal.only = FALSE,
   if (identical(evidence, TRUE))
     return(TRUE)
   # check whether evidence is a named list.
-  if (!is(evidence, "list"))
+  if (!is(evidence, "list") || is.null(names(evidence)))
     stop("evidence must be a list with elements named after the nodes in the graph.")
   # check the node labels in evidence (disallowing exogenous nodes).
   check.nodes(names(evidence), graph = graph)
@@ -80,21 +97,19 @@ check.evidence = function(evidence, graph, ideal.only = FALSE,
     factual.evidence = intersect(names(evidence), roles$factual)
     if (length(factual.evidence) > 0) {
 
-      warning("evidence contains factual nodes ",
-              paste(factual.evidence, collapse = " "), ".")
+      # the labels of the corresponding counterfactual nodes.
+      if (is(graph, "scm"))
+        counterfactual.evidence = sapply(factual.evidence,
+          function(f) graph$nodes[[f]]$counterfactual, USE.NAMES = FALSE)
+      else
+        counterfactual.evidence = .ctf(factual.evidence)
 
-      if (is(graph, "scm")) {
+      warning("evidence contains factual nodes ", sQuote(factual.evidence),
+              ", applying to ", sQuote(counterfactual.evidence), " instead.")
 
-        for (f in factual.evidence)
-          names(evidence)[names(evidence) == f] = graph$nodes[[f]]$counterfactual
-
-      }#THEN
-      else {
-
-        for (f in factual.evidence)
-          names(evidence)[names(evidence) == f] = .ctf(f)
-
-      }#ELSE
+      for (i in seq_along(factual.evidence))
+        names(evidence)[names(evidence) == factual.evidence[i]] =
+          counterfactual.evidence[i]
 
     }#THEN
 
@@ -131,14 +146,15 @@ check.evidence = function(evidence, graph, ideal.only = FALSE,
       if (is.factor(ev))
         evidence[[fixed]] = ev = as.character(ev)
 
-      if (!is.string.vector(ev) || any(ev %!in% dimnames(cur$prob)[[1]]))
+      if (!is.string.vector(ev) || any(ev %notin% dimnames(cur$prob)[[1]]))
         stop("the evidence for node '", fixed, "' must be valid levels.")
 
     }#THEN
-    else if (is(cur, "bn.fit.gnode")) {
+    else if (is(cur, c("bn.fit.gnode", "bn.fit.cgnode", "bn.fit.zihpnode",
+                       "bn.fit.zinbnode"))) {
 
       # for continuous nodes evidence must be real numbers.
-      if (!is.real.vector(ev) || (length(ev) %!in% 1:2))
+      if (!is.real.vector(ev) || (length(ev) %notin% 1:2))
         stop("the evidence for node '", fixed, "' must be a real number or a finite interval.")
       storage.mode(ev) = "double"
       # make sure interval boundaries are in the right order.

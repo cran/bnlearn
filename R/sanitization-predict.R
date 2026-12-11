@@ -71,6 +71,19 @@ check.imputation.method = function(method, data) {
 
 }#CHECK.IMPUTATION.METHOD
 
+# check that the imputation method supports the type of the fitted network.
+check.imputation.method.vs.fit = function(method, fitted) {
+
+  # exact inference is only available for discrete and Gaussian networks.
+  supported = c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet", "bn.fit.gnet")
+
+  if ((method == "exact") && !is(fitted, supported))
+    stop("exact imputation is only supported for discrete and Gaussian networks.")
+
+  invisible(NULL)
+
+}#CHECK.IMPUTATION.METHOD.VS.FIT
+
 # sanitize the extra arguments passed to imputation methods.
 check.imputation.extra.args = function(method, extra.args) {
 

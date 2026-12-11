@@ -1,4 +1,8 @@
+#ifndef LEARNING_HEADER
+#define LEARNING_HEADER
 
-/* shared between hill climbing and tabu search. */
-void bestop_update(SEXP bestop, char *op, const char *from, const char *to);
+/* from hc.cache.lookup.c */
+void bestop_update(SEXP bestop, const char *op, const char *from,
+    const char *to);
 
+#endif

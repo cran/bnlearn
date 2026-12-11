@@ -1,7 +1,7 @@
 
 # direct LiNGAM causal discovery.
 dlingam.backend = function(data, cluster = NULL, whitelist, blacklist, mi,
-    maximize = "alasso", maximize.args = maximize.args, debug = FALSE) {
+    maximize = "alasso", maximize.args, debug = FALSE) {
 
   # find the causal topological ordering.
   ordering = dlingam.ordering(data = data, whitelist = whitelist,
@@ -165,13 +165,13 @@ dlingam.ordering = function(data, mi, whitelist, blacklist, cluster = NULL,
 search.exogenous.variable = function(data, candidates, to.test, mi,
   cluster = NULL, debug = FALSE) {
 
-  per.candidate = function(i, data, to.test, debug) {
+  per.candidate = function(i, scaled, to.test, debug) {
 
      if (debug)
        cat("> considering candidate", i, "\n")
 
      total.mi = 0
-     xi = as.numeric(.scale(data[, i]))
+     xi = scaled[[i]]
 
      # ... for each of the nodes that are not in the topological ordering yet...
      for (j in to.test) {
@@ -179,7 +179,7 @@ search.exogenous.variable = function(data, candidates, to.test, mi,
        if (i == j)
          next
 
-       xj = as.numeric(.scale(data[, j]))
+       xj = scaled[[j]]
 
        if (mi == "pwling") {
 
@@ -190,8 +190,10 @@ search.exogenous.variable = function(data, candidates, to.test, mi,
        }#THEN
        else if (mi == "gkernel") {
 
-         # Gaussian kernel mutual information.
-         mi.contrib = kernel.mutual.information(xi, xj)
+         # Gaussian kernel mutual information between the candidate and the
+         # residuals of the other node.
+         mi.contrib =
+           kernel.mutual.information(xi, dlingam.remove.effect(xj, xi))
 
        }#THEN
 
@@ -208,8 +210,12 @@ search.exogenous.variable = function(data, candidates, to.test, mi,
 
   }#PER.CANDIDATE
 
-  association = smartSapply(cluster, candidates, per.candidate, data = data,
-                  to.test = to.test, debug = debug)
+  # standardize the variables in every round, so that the residuals match the
+  # scale assumed by the kernel width.
+  scaled = lapply(data[, to.test, drop = FALSE], .scale)
+
+  association = smartSapply(cluster, candidates, per.candidate,
+                  scaled = scaled, to.test = to.test, debug = debug)
 
   return(names(which.min(association)))
 
@@ -218,7 +224,7 @@ search.exogenous.variable = function(data, candidates, to.test, mi,
 # remove the effect of one variable from another.
 dlingam.remove.effect = function(xi, xj) {
 
-  # include the intercept to allow for non-centered variables.
+  # include the intercept to allow for non-centred variables.
   as.numeric(residuals(lm(xi ~ xj)))
 
 }#DLINGAM.REMOVE.EFFECT
@@ -246,10 +252,9 @@ kernel.mutual.information = function(x1, x2) {
   X1 = matrix(rep(x1, each = n), nrow = n, ncol = n)
   X2 = matrix(rep(x2, each = n), nrow = n, ncol = n)
 
-  # this overflows too easily with 400+ observations.
-  # np.exp(-1 / (2 * sigma * 2) * (X1^2 + t(X1)^2 - 2 * X1 * t(X1)))
-  K1 = exp(-1 / (2 * sigma^2) * (X1^2 + t(X1)^2 - 2 * tcrossprod(X1)))
-  K2 = exp(-1 / (2 * sigma^2) * (X2^2 + t(X2)^2 - 2 * tcrossprod(X2)))
+  # Gaussian kernels of the pairwise differences between the observations.
+  K1 = exp(-(X1 - t(X1))^2 / (2 * sigma^2))
+  K2 = exp(-(X2 - t(X2))^2 / (2 * sigma^2))
 
   # np.identity(n)
   In = diag(n)
@@ -395,7 +400,7 @@ dlingam.alasso = function(data, ordering, whitelist, blacklist, gamma,
 
     # use ridge regression to estimate the regression coefficients of the
     # candidates, which are the weights of adaptive lasso.
-    rr = glmnet::glmnet(y = y, x = x, alpha = 1)
+    rr = glmnet::glmnet(y = y, x = x, alpha = 0)
     rr$residuals = as.vector(y) - glmnet::predict.glmnet(rr, newx = x, type = "response")
     scores = sapply(seq_along(rr$lambda), scoring, model = rr, k = k)
     coefs = coefficients(rr)[-1, which.max(scores)]
@@ -447,7 +452,7 @@ dlingam.alasso = function(data, ordering, whitelist, blacklist, gamma,
 
     }#THEN
 
-    # increment the test counter by the number of penalised regressions.
+    # increment the test counter by the number of penalized regressions.
     increment.test.counter(2)
 
     return(parents)

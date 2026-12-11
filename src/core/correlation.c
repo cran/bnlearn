@@ -5,22 +5,22 @@
 
 #define COR_BOUNDS(x) \
   do { \
-  if (x > 1) { \
+  if ((x) > 1) { \
     warning("fixed correlation coefficient greater than 1, probably due to floating point errors."); \
-    x = 1; \
+    (x) = 1; \
   }/*THEN*/ \
-  else if (x < -1) { \
-    warning("fixed correlation coefficient lesser than -1, probably due to floating point errors."); \
-    x = -1; \
-  }/*THEN*/ \
+  else if ((x) < -1) { \
+    warning("fixed correlation coefficient less than -1, probably due to floating point errors."); \
+    (x) = -1; \
+  }/*ELSE*/ \
   } while (0)
 
 #define SAFE_COR(cov, xvar, yvar) \
-  ((xvar < tol) || (yvar < tol)) ? 0 :  cov / sqrt(xvar * yvar);
+  ((((xvar) < tol) || ((yvar) < tol)) ? 0 : (cov) / sqrt((xvar) * (yvar)))
 
-/* linear correlation from known mean and variance, to be used in C code. */
+/* linear correlation from known means and sums of squared deviations. */
 double c_fast_cor(double *xx, double *yy, int num, double xm, double ym,
-    long double xsd, long double ysd) {
+    long double xsse, long double ysse) {
 
 int i = 0;
 long double sum = 0;
@@ -31,7 +31,7 @@ double tol = MACHINE_TOL;
     sum += (xx[i] - xm) * (yy[i] - ym);
 
   /* safety check against "divide by zero" errors. */
-  sum = SAFE_COR(sum, xsd, ysd);
+  sum = SAFE_COR(sum, xsse, ysse);
   /* double-check that the coefficient is in the [-1, 1] range. */
   COR_BOUNDS(sum);
 
@@ -39,7 +39,7 @@ double tol = MACHINE_TOL;
 
 }/*C_FAST_COR*/
 
-/* Partial Linear Correlation. */
+/* partial correlation from the pseudoinverse of the covariance matrix. */
 double c_fast_pcor(covariance cov, int v1, int v2, int *err, bool decomp) {
 
 int i = 0, errcode = 0;
@@ -59,31 +59,31 @@ double tol = MACHINE_TOL, sv_tol = 0;
     else
       warning("failed to compute the pseudoinverse of the covariance matrix, assuming independence.");
 
-    res = 0;
-
-    return res;
+    return 0;
 
   }/*THEN*/
 
   /* set the threshold for the singular values as in corpcor. */
   sv_tol = cov.dim * cov.d[0] * tol * tol;
 
-  /* compute the three elements of the pseudoinverse needed
-   * for the partial correlation coefficient. */
+  /* compute the elements of the pseudoinverse for the partial correlation. */
   for (i = 0; i < cov.dim; i++) {
 
     if (cov.d[i] > sv_tol) {
 
-      k11 += cov.u[CMC(v1, i, cov.dim)] * cov.vt[CMC(i, v1, cov.dim)] / cov.d[i];
-      k12 += cov.u[CMC(v1, i, cov.dim)] * cov.vt[CMC(i, v2, cov.dim)] / cov.d[i];
-      k22 += cov.u[CMC(v2, i, cov.dim)] * cov.vt[CMC(i, v2, cov.dim)] / cov.d[i];
+      k11 += cov.u[CMC(v1, i, cov.dim)] * cov.vt[CMC(i, v1, cov.dim)] /
+               cov.d[i];
+      k12 += cov.u[CMC(v1, i, cov.dim)] * cov.vt[CMC(i, v2, cov.dim)] /
+               cov.d[i];
+      k22 += cov.u[CMC(v2, i, cov.dim)] * cov.vt[CMC(i, v2, cov.dim)] /
+               cov.d[i];
 
     }/*THEN*/
 
   }/*FOR*/
 
   /* safety check against "divide by zero" errors and negative variances. */
-  res = SAFE_COR(-k12, k11, k22)
+  res = SAFE_COR(-k12, k11, k22);
   /* double-check that the partial correlation is in the [-1, 1] range. */
   COR_BOUNDS(res);
 
@@ -91,14 +91,13 @@ double tol = MACHINE_TOL, sv_tol = 0;
 
 }/*C_FAST_PCOR*/
 
-/* linear correlation from incomplete data, which also computes the number of
- * complete observations. */
+/* linear correlation and number of complete observations, incomplete data. */
 double c_cor_with_missing(double *x, double *y, int nobs, double *xm,
-    double *ym, double *xsd, double *ysd, int *ncomplete) {
+    double *ym, double *xsse, double *ysse, int *ncomplete) {
 
 int i = 0, nc = 0;
 double tol = MACHINE_TOL;
-long double xxm = 0, yym = 0, xxsd = 0, yysd = 0, cov = 0, cor = 0;
+long double xxm = 0, yym = 0, xxsse = 0, yysse = 0, cov = 0, cor = 0;
 
   /* compute the means. */
   for (i = 0; i < nobs; i++) {
@@ -125,30 +124,30 @@ long double xxm = 0, yym = 0, xxsd = 0, yysd = 0, cov = 0, cor = 0;
     if (ISNAN(x[i]) || ISNAN(y[i]))
       continue;
 
-    xxsd += (x[i] - xxm) * (x[i] - xxm);
-    yysd += (y[i] - yym) * (y[i] - yym);
+    xxsse += (x[i] - xxm) * (x[i] - xxm);
+    yysse += (y[i] - yym) * (y[i] - yym);
     cov += (x[i] - xxm) * (y[i] - yym);
 
   }/*FOR*/
 
   /* safety check against "divide by zero" errors. */
-  cor = SAFE_COR(cov, xxsd, yysd);
+  cor = SAFE_COR(cov, xxsse, yysse);
   /* double-check that the coefficient is in the [-1, 1] range. */
   COR_BOUNDS(cor);
 
 end:
 
-  /* save the means, the variances and the number of complete observations. */
+  /* save the means, the sums of squares and the number of complete cases. */
   if (ncomplete)
     *ncomplete = nc;
   if (xm)
     *xm = xxm;
   if (ym)
     *ym = yym;
-  if (xsd)
-    *xsd = xxsd;
-  if (ysd)
-    *ysd = yysd;
+  if (xsse)
+    *xsse = xxsse;
+  if (ysse)
+    *ysse = yysse;
 
   return (double)cor;
 

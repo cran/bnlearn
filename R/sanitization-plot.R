@@ -22,7 +22,7 @@ check.colour = function(col, num = 1, expand = FALSE, labels) {
     col = unlist(col)
 
   # either one colour for all entities, or one colour for each entity.
-  if (length(col) %!in% c(1, num)) {
+  if (length(col) %notin% c(1, num)) {
 
     if (num == 1)
       stop(sprintf("%s must be a single colour.", deparse(substitute(col))))
@@ -32,20 +32,17 @@ check.colour = function(col, num = 1, expand = FALSE, labels) {
 
   }#THEN
 
-  # this conversion is faithful to the output of col2rgb() and prevents possible
-  # "missing value where TRUE/FALSE needed" errors.
+  # this conversion matches col2rgb().
   if (any(is.na(col)))
     col[is.na(col)] = "transparent"
 
-  # this incantation returns TRUE if col2rgb() succeeds, because its return
-  # value is guaranteed to be a matrix; and FALSE if col2rgb() fails and with
-  # some error.
+  # this incantation returns TRUE if col2rgb() succeeds and FALSE if it fails.
   valid = sapply(col, function(col)
               tryCatch(is.matrix(col2rgb(col)), error = function(x) { FALSE }))
 
   if (any(!valid))
-    stop("invalid colour identifier(s) in ", deparse(substitute(col)), " :",
-           paste0(" '", col[!valid], "'"))
+    stop("invalid colour identifier(s) in ", deparse(substitute(col)), " : ",
+           sQuote(col[!valid]))
 
   if (expand) {
 
@@ -59,8 +56,8 @@ check.colour = function(col, num = 1, expand = FALSE, labels) {
       if (is.null(names(col)))
         col = structure(col, names = labels)
       else if (!setequal(names(col), labels))
-        stop("colours specified with unknown names",
-          paste0(" '", col[names(col) %!in% labels], "'"))
+        stop("colours specified with unknown names ",
+          sQuote(col[names(col) %notin% labels]))
 
     }#THEN
 
@@ -79,7 +76,7 @@ check.lty = function(lty) {
   if (length(lty) > 1)
     stop(sprintf("%s must be a single line type identifier.",
       deparse(substitute(lty))))
-  if ((lty %!in% 0:6) && (lty %!in% lty.strings))
+  if ((lty %notin% 0:6) && (lty %notin% lty.strings))
     stop(sprintf("%s is not a valid line type identifier.",
            deparse(substitute(lty))))
 
@@ -90,6 +87,82 @@ check.lty = function(lty) {
   return(lty)
 
 }#CHECK.LTY
+
+# check the nodes and arcs to highlight and their graphical parameters.
+check.highlight = function(highlight, nodes) {
+
+  highlight.params = c("nodes", "arcs", "col", "fill", "lwd", "lty", "textCol")
+
+  # nothing to highlight, leave the graph as it is.
+  if (missing(highlight) || is.null(highlight) || (length(highlight) == 0))
+    return(NULL)
+
+  if (!is.list(highlight) || any(names(highlight) %notin% highlight.params))
+    stop("highlight must be a list with a subset of the following",
+         " elements: ", sQuote(highlight.params), ".")
+
+  if ("nodes" %in% names(highlight))
+    check.nodes(highlight$nodes, graph = nodes)
+
+  if ("arcs" %in% names(highlight)) {
+
+    highlight$arcs = check.arcs(highlight$arcs, nodes = nodes)
+
+    # disregard empty arc sets.
+    if (nrow(highlight$arcs) == 0)
+      highlight$arcs = NULL
+
+  }#THEN
+
+  if ("col" %in% names(highlight))
+    check.colour(highlight$col)
+  else
+    highlight$col = "red"
+
+  if ("fill" %in% names(highlight)) {
+
+    if ("nodes" %notin% names(highlight))
+      warning("no node to apply the 'fill' color to, ignoring.")
+
+    check.colour(highlight$fill)
+
+  }#THEN
+  else
+    highlight$fill = "transparent"
+
+  if ("lwd" %in% names(highlight)) {
+
+    if ("arcs" %notin% names(highlight))
+      warning("no arc to apply the 'lwd' setting to, ignoring.")
+
+    if (!is.positive(highlight$lwd))
+      stop("the line width must be a positive number.")
+
+  }#THEN
+
+  if ("lty" %in% names(highlight)) {
+
+    if ("arcs" %notin% names(highlight))
+      warning("no arc to apply the 'lty' setting to, ignoring.")
+
+    highlight$lty = check.lty(highlight$lty)
+
+  }#THEN
+
+  if ("textCol" %in% names(highlight)) {
+
+    if ("nodes" %notin% names(highlight))
+      warning("no node to apply the 'textColor' color to, ignoring.")
+
+    check.colour(highlight$textCol)
+
+  }#THEN
+  else
+    highlight$textCol = "black"
+
+  return(highlight)
+
+}#CHECK.HIGHLIGHT
 
 # check the grid used to make probability bar/line plots easier to read.
 check.chart.grid = function(grid, fitted, range) {

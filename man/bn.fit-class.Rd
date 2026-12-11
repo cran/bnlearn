@@ -2,7 +2,11 @@
 \alias{bn.fit class}
 \alias{bn.fit-class}
 \alias{bn.fit.dnode}
+\alias{bn.fit.onode}
 \alias{bn.fit.gnode}
+\alias{bn.fit.cgnode}
+\alias{bn.fit.zihpnode}
+\alias{bn.fit.zinbnode}
 \title{The bn.fit class structure}
 \description{
 
@@ -48,18 +52,17 @@
     \item \code{coefficients}: a numeric vector, the linear regression
       coefficients of the parents against the node.
     \item \code{residuals}: a numeric vector, the residuals of the linear
-      regression.
+      regression; or \code{NA} if they have not been stored.
     \item \code{fitted.values}: a numeric vector, the fitted mean values of
-      the linear regression.
-    \item \code{sd}: a numeric value, the standard deviation of the residuals
-      (that is, the standard error).
+      the linear regression; or \code{NA} if they have not been stored.
+    \item \code{sd}: a numeric value, the standard deviation of the residuals.
 
   }
 
-  Hybrid (conditional linear Gaussian) networks also have class
-  \code{bn.fit.gnet}. Gaussian nodes have class \code{bn.fit.gnode}, discrete
+  Hybrid (conditional Gaussian) networks also have class
+  \code{bn.fit.cgnet}. Gaussian nodes have class \code{bn.fit.gnode}, discrete
   nodes have class \code{bn.fit.dnode} and conditional Gaussian nodes have class
-  \code{bn.fit.cgnode}. Each node contains the following elements:
+  \code{bn.fit.cgnode}. The latter contain the following elements:
 
   \itemize{
 
@@ -78,20 +81,19 @@
       coefficients of the continuous parents. Each column corresponds to
       a configuration of the discrete parents.
     \item \code{residuals}: a numeric vector, the residuals of the linear
-      regression.
+      regression; or \code{NA} if they have not been stored.
     \item \code{fitted.values}: a numeric vector, the fitted mean values of the
-      linear regression.
-    \item \code{configs}: an integer vector, the indexes of the configurations
-      of the discrete parents.
+      linear regression; or \code{NA} if they have not been stored.
+    \item \code{configs}: a factor, the configurations of the discrete parents
+      for each observation; or \code{NA} if they have not been stored.
     \item \code{sd}: a numeric vector, the standard deviation of the residuals
-      (the standard error) for each configuration of the discrete parents.
+      for each configuration of the discrete parents.
 
   }
 
-  Zero-Inflated (non-integer count) networks also have class \code{bn.fit.zihp}
-  (hyper-Poisson) or \code{bn.fit.zinb} (negative binomial). Zero-inflated
-  hyper-Poisson nodes have class \code{bn.fit.zihpnode} and contain the
-  following elements:
+  Zero-inflated (non-negative integer count) networks also have class
+  \code{bn.fit.zinet}. Zero-inflated hyper-Poisson nodes have class
+  \code{bn.fit.zihpnode} and contain the following elements:
 
   \itemize{
 
@@ -107,6 +109,9 @@
       associated with the parents.
     \item \code{dispersion}: a numeric value, the dispersion parameter that
       augments the Poisson (pseudo)counts into a hyper-Poisson distribution.
+    \item \code{residuals}: a numeric vector, the residuals of the model.
+    \item \code{fitted.values}: a numeric vector, the fitted mean values of
+      the model.
 
   }
 
@@ -126,26 +131,34 @@
       (logistic) regression model for the probability of success parameter
       associated with the parents.
     \item \code{failures}: a numeric value, the number of failures.
+    \item \code{residuals}: a numeric vector, the residuals of the model.
+    \item \code{fitted.values}: a numeric vector, the fitted mean values of
+      the model.
 
   }
 
   In addition, Bayesian network classifiers store the label of the training node
   in an attribute named \code{training}.
 
-  An object of class \code{bn.fit} may also have auxiliary class labels,
-  depending on how it has been created. In particular:
-
-  \itemize{
-
-    \item \code{bn.naive}, identifying naive Bayes classifiers from
-      \code{naive.bayes()};
-    \item \code{bn.tan}, identifying tree-augmented naive Bayes (TAN)
-      classifiers from \code{tree.bayes()};
-    \item \code{bn.twin}, identifying twin networks from \code{twin()};
-    \item \code{bn.ctf}, identifying counterfactual networks from \code{twin()}.
-
-  }
+  An object of class \code{bn.fit} may also have the same auxiliary class
+  labels as an object of class \code{bn}. See \code{\link{bn-class}} for
+  details.
 
 }
+\examples{
+data(learning.test)
+fitted = bn.fit(hc(learning.test), learning.test)
+class(fitted)
+class(fitted$B)
+names(fitted$B)
+
+data(gaussian.test)
+fitted = bn.fit(hc(gaussian.test), gaussian.test)
+class(fitted)
+class(fitted$C)
+names(fitted$C)
+}
+\seealso{\code{\link{bn.fit}}, \code{\link{bn-class}},
+  \code{\link{bn.fit utilities}}.}
 \author{Marco Scutari}
 \keyword{classes}

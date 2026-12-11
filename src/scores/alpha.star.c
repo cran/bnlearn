@@ -1,21 +1,12 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
 #include "../core/contingency.tables.h"
+#include "../core/data.table.h"
 #include "../core/sets.h"
+#include "../math/sparse.amat.h"
 #include "../minimal/common.h"
-#include "../minimal/data.frame.h"
 
-static int deff_node_root(int *n, int llx) {
-
-int i = 0, nonzero = 0;
-
-  for (i = 0; i < llx; i++)
-    nonzero += (n[i] > 0);
-
-  return nonzero;
-
-}/*DEFF_NODE_ROOT*/
-
+/* effective degrees of freedom of a node. */
 static int deff_node(int **n, int *nj, int llx, int lly) {
 
 int i = 0, j = 0, nonzero = 0;
@@ -30,19 +21,8 @@ int i = 0, j = 0, nonzero = 0;
 
 }/*DEFF_NODE*/
 
-static double entropy1d(int *n, int llx, int num) {
-
-int i = 0;
-double res = 0, alpha = 1 / (double)llx;
-
-  for (i = 0; i < llx; i++)
-      res += ((double)(n[i] + 1) / (double)(num + llx) - alpha) *
-               log((double)(n[i] + 1) / (double)(num + llx));
-
-  return res;
-
-}/*ENTROPY1D*/
-
+/* expected log-likelihood under the smoothed empirical distribution minus that
+ * under the uniform prior. */
 static double entropy2d(int **n, int *nj, int llx, int lly, int num) {
 
 int i = 0, j = 0;
@@ -60,90 +40,79 @@ double res = 0, alpha = 1 / (double)(llx * lly);
 /* Harald Steck optimal imaginary sample size estimator. */
 SEXP alpha_star(SEXP x, SEXP data, SEXP debug) {
 
-int i = 0, nnodes = length(data), nobs = length(VECTOR_ELT(data, 0));
-int **columns = NULL, *levels = NULL;
-int *node_data = NULL;
+int i = 0, j = 0, k = 0, max_npar = 0, nconfig = 0;
+int **par_cols = NULL, *par_lvls = NULL, *config = NULL;
 bool debugging = isTRUE(debug);
 long double num = 0, den = 0, ratio = 0;
-counts1d marginal = { 0 };
 counts2d joint = { 0 };
-SEXP nodes, labels, cur, node_info, parents, par_data, temp, cfg;
+tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
+sparse_amat sam = sparse_amat_from_SEXP(x, TRUE);
+int nnodes = sam.dim, nobs = dt.m.nobs;
 
-  /* dereference the columns of the data frame. */
-  columns = Calloc1D(nnodes, sizeof(int *));
-  levels = Calloc1D(nnodes, sizeof(int));
-  for (i = 0; i < nnodes; i++) {
+  /* allocate the buffers for the parents' columns and configurations. */
+  for (i = 0; i < nnodes; i++)
+    if (sam.rowptr[i + 1] - sam.rowptr[i] > max_npar)
+      max_npar = sam.rowptr[i + 1] - sam.rowptr[i];
 
-    temp = VECTOR_ELT(data, i);
-    columns[i] = INTEGER(temp);
-    levels[i] = NLEVELS(temp);
-
-  }/*FOR*/
+  par_cols = Calloc1D(max_npar, sizeof(int *));
+  par_lvls = Calloc1D(max_npar, sizeof(int));
+  config = Calloc1D(nobs, sizeof(int));
 
   /* iterate over the nodes in the graph. */
-  nodes = getListElement(x, "nodes");
-  PROTECT(labels = getAttrib(nodes, R_NamesSymbol));
-
   for (i = 0; i < nnodes; i++) {
 
-    /* get the node label. */
-    PROTECT(cur = mkString(CHAR(STRING_ELT(labels, i))));
+    const char *label = sam.labels[i];
+    int node = dt.map[tabular_column(dt, label)];
+    int npar = sam.rowptr[i + 1] - sam.rowptr[i];
 
     if (debugging)
-      Rprintf("* processing node %s.\n", CHAR(STRING_ELT(cur, 0)));
+      Rprintf("* processing node %s.\n", label);
 
-    /* extract the corresponding variable from the data. */
-    node_data = INTEGER(c_dataframe_column(data, cur, TRUE, FALSE));
-    /* create and initialize the contingency table. */
-    node_info = getListElement(nodes, (char *)CHAR(STRING_ELT(cur, 0)));
-    parents = getListElement(node_info, "parents");
+    /* build the parents' configurations (a single one for root nodes). */
+    if (npar == 0) {
 
-    if (length(parents) == 0) {
-
-      marginal = new_1d_table(levels[i]);
-      fill_1d_table(node_data, &marginal, nobs);
-
-      /* add the effective degrees of freedom to the numerator. */
-      num += deff_node_root(marginal.n, marginal.llx);
-      /* add the entropy delta to the denominator. */
-      den += entropy1d(marginal.n, marginal.llx, marginal.nobs);
-
-      Free1DTAB(marginal);
+      for (k = 0; k < nobs; k++)
+        config[k] = 1;
+      nconfig = 1;
 
     }/*THEN*/
     else {
 
-      /* compute the parents configurations. */
-      PROTECT(par_data = c_dataframe_column(data, parents, FALSE, FALSE));
-      PROTECT(cfg = c_configurations(par_data, TRUE, TRUE));
+      for (j = 0; j < npar; j++) {
 
-      joint = new_2d_table(levels[i], NLEVELS(cfg), TRUE);
-      fill_2d_table(node_data, INTEGER(cfg), &joint, nobs);
+        int pc = dt.map[tabular_column(dt,
+                   sam.labels[sam.colidx[sam.rowptr[i] + j]])];
+        par_cols[j] = dt.dcol[pc];
+        par_lvls[j] = dt.nlvl[pc];
 
-      /* add the effective degrees of freedom to the numerator. */
-      num += deff_node(joint.n, joint.nj, joint.llx, joint.lly);
-      /* add the entropy delta to the denominator. */
-      den += entropy2d(joint.n, joint.nj, joint.llx, joint.lly, joint.nobs);
-
-      Free2DTAB(joint);
-
-      UNPROTECT(2);
+      }/*FOR*/
+      c_fast_config(par_cols, nobs, npar, par_lvls, config, &nconfig, 1);
 
     }/*ELSE*/
+
+    joint = new_2d_table(dt.nlvl[node], nconfig, TRUE);
+    fill_2d_table(dt.dcol[node], config, &joint, nobs);
+
+    /* add the effective degrees of freedom to the numerator. */
+    num += deff_node(joint.n, joint.nj, joint.llx, joint.lly);
+    /* add the entropy delta to the denominator. */
+    den += entropy2d(joint.n, joint.nj, joint.llx, joint.lly, joint.nobs);
+
+    Free2DTAB(joint);
 
     if (debugging)
       Rprintf("  > numerator is now %lf, denominator is now %lf.\n",
         (double)num, (double)den);
 
-    UNPROTECT(1);
-
   }/*FOR*/
 
-  UNPROTECT(1);
-  Free1D(columns);
-  Free1D(levels);
+  Free1D(par_cols);
+  Free1D(par_lvls);
+  Free1D(config);
+  FreeSparseAMAT(sam);
+  FreeTAB(dt);
 
-  /* check that the proposed alpha is equal or greater than 1. */
+  /* warn if the estimated imaginary sample size is smaller than 1. */
   ratio = num / den;
 
   if (ratio < 1)

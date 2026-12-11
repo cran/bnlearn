@@ -129,7 +129,7 @@ from.scm.to.bn = function(scm) {
   bn = empty.graph.backend(keep.nodes)
   # carry over arcs between factual nodes (if the tail is a factual node, the
   # head must be a factual node as well).
-  bn$arcs = scm$arcs[scm$arcs[, "from"] %in% keep.nodes, ]
+  bn$arcs = scm$arcs[scm$arcs[, "from"] %in% keep.nodes, , drop = FALSE]
   # update the node metadata.
   bn$nodes = cache.structure(keep.nodes, arcs = bn$arcs)
 

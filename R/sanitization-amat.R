@@ -13,11 +13,11 @@ check.amat = function(amat, nodes) {
     stop("the dimensions of the adjacency matrix do not agree with the number of nodes in the graph.")
   # column names must be valid node labels.
   if (!is.null(colnames(amat)))
-    if (any(colnames(amat) %!in% nodes))
+    if (any(colnames(amat) %notin% nodes))
       stop("node (column label) not present in the graph.")
   # column names must be valid node labels.
   if (!is.null(rownames(amat)))
-    if (any(rownames(amat) %!in% nodes))
+    if (any(rownames(amat) %notin% nodes))
       stop("node (row label) not present in the graph.")
   # column names must match with row names.
   if (!is.null(colnames(amat)) && !is.null(rownames(amat))) {
@@ -35,7 +35,7 @@ check.amat = function(amat, nodes) {
 
   }#THEN
   # make really sure the adjacency matrix is made up of integers.
-  if (storage.mode(amat) != "integer")
+  if (!is.integer(amat))
     storage.mode(amat) = "integer"
   # check the elements of the matrix.
   if (!all((amat == 0L) | (amat == 1L)))

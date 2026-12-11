@@ -1,6 +1,6 @@
 export(
   # constraint-based structure learning algorithms.
-  "gs", "iamb", "inter.iamb", "fast.iamb", "iamb.fdr", "mmpc", "si.hiton.pc",
+  "gs", "iamb", "inter.iamb", "iamb.fdr", "mmpc", "si.hiton.pc",
   "pc.stable", "hpc",
   # local structure learning algorithms.
   "chow.liu", "aracne",
@@ -87,7 +87,7 @@ importFrom("stats", "logLik", "AIC", "BIC", "coefficients", "complete.cases",
   "sigma", "relevel")
 importFrom("grDevices", "col2rgb", "colors", "dev.cur")
 importFrom("graphics", "abline", "arrows", "lines", "plot", "points",
-  "strheight", "strwidth", "text", "plot.new", "title", "rect", "symbols")
+  "strheight", "strwidth", "text", "plot.new", "title", "rect", "symbols", "par")
 importFrom("parallel", "parLapplyLB", "parSapplyLB", "clusterEvalQ")
 
 S3method(as.bn, "fit")
@@ -118,6 +118,7 @@ S3method(as.bn, "graphAM")
 S3method(as.graphAM, "bn.fit")
 S3method(as.igraph, "bn")
 S3method(as.igraph, "bn.fit")
+S3method(as.igraph, "default")
 S3method(as.bn, "igraph")
 S3method(as.scm, "bn")
 S3method(as.lm, "bn")

@@ -1,9 +1,9 @@
 
 # {bar,line}plot-nodes in a graphviz plot.
 graphviz.chart.backend = function(fitted, type = "barchart", layout = "dot",
-    draw.labels = TRUE, grid = NULL, scale = c(0.75, 1.1), col = "black",
+    draw.labels = TRUE, grid, scale = c(0.75, 1.1), col = "black",
     bg = "transparent", text.col = "black", bar.col = "black",
-    strip.bg = "transparent", main = NULL, sub = NULL) {
+    strip.bg = "transparent", main, sub) {
 
   # sanitize the graph layout.
   check.label(layout, choices = graphviz.layouts, argname = "graph layout")
@@ -51,8 +51,7 @@ graphviz.chart.backend = function(fitted, type = "barchart", layout = "dot",
       if (types[node] %in% c("bn.fit.dnode", "bn.fit.onode")) {
 
         # make sure to handle missing data arising from singular models.
-        joint = .table(dummy.data[, c(node, parents), drop = FALSE],
-                  with.missing = TRUE)
+        joint = table(dummy.data[, c(node, parents), drop = FALSE])
         values[[node]] = prop.table(margin.table(joint, margin = node))
 
       }#THEN
@@ -101,9 +100,9 @@ graphviz.chart.backend = function(fitted, type = "barchart", layout = "dot",
 
   mai.sub = mai.title = 0
 
-  if (!is.null(main))
+  if (!missing(main) && !is.null(main))
     mai.title = max(c(0, strheight(main, "inches"))) + 0.2
-  if (!is.null(sub))
+  if (!missing(sub) && !is.null(sub))
     mai.sub = max(c(0, strheight(sub, "inches"))) + 0.2
 
   mai = c(mai.sub, 0, mai.title, 0)
@@ -118,9 +117,9 @@ graphviz.chart.backend = function(fitted, type = "barchart", layout = "dot",
 
   # add the title and the subtitle; Rgraphviz messes up the placement of the
   # subtitle, so it must be handled separately.
-  if (!is.null(main))
+  if (!missing(main) && !is.null(main))
     title(main = main, line = 0.5)
-  if (!is.null(sub))
+  if (!missing(sub) && !is.null(sub))
     title(sub = sub, line = 0.25)
 
   invisible(NULL)

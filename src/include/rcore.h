@@ -1,3 +1,6 @@
+#ifndef RCORE_HEADER
+#define RCORE_HEADER
+
 #define USE_FC_LEN_T
 #include <R.h>
 #include <Rinternals.h>
@@ -7,16 +10,14 @@
 #include <R_ext/Linpack.h>
 #include <stdbool.h>
 
-/* for backwards compatibility with older R versions. */
-#ifndef MAYBE_REFERENCED
-#define MAYBE_REFERENCED(x) (NAMED(x) > 0)
-#endif
-
-/* utility macros. */
-#define isTRUE(logical) ((LOGICAL(logical)[0]) == TRUE)
+/* whether an argument is literally TRUE, same as identical(x, TRUE). */
+#define isTRUE(x) \
+  ((TYPEOF(x) == LGLSXP) && (length(x) == 1) && (LOGICAL(x)[0] == TRUE))
 #define INT(x) INTEGER(x)[0]
 #define NUM(x) REAL(x)[0]
-#define NODE(i) CHAR(STRING_ELT(nodes, i))
-#define MIN(a,b) (((a)<(b))?(a):(b))
-#define MAX(a,b) (((a)>(b))?(a):(b))
+/* the label of the i-th node, from a character vector of node labels. */
+#define LABEL(labels, i) CHAR(STRING_ELT(labels, i))
+/* column-major (CMC) coordinates of the cell (i, j) of a matrix. */
+#define CMC(i, j, nrow) ((i) + (j) * (nrow))
 
+#endif

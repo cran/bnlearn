@@ -26,7 +26,7 @@ typedef enum {
     if (strcmp(label, key) == 0) return value; \
   } while (0)
 
-mi_estimator_e mi_to_enum(const char *label) {
+static mi_estimator_e mi_to_enum(const char *label) {
 
   ENTRY("mi", MI_MLE);
   ENTRY("mi-g", MI_MLE_G);
@@ -35,8 +35,7 @@ mi_estimator_e mi_to_enum(const char *label) {
 
 }/*MI_TO_ENUM*/
 
-/* compute all the pairwise mutual information coefficients between discrete
- * variables. */
+/* compute all the pairwise mutual informations between discrete variables. */
 static void mi_matrix_discrete(uppertriangular mim, tabular data, int *cond,
     int clevels, mi_estimator_e est, bool debugging) {
 
@@ -48,7 +47,7 @@ int i = 0, j = 0;
 
       if (!cond) {
 
-        /* along the lines of Hartemink's discretisation code. */
+        /* along the lines of Hartemink's discretization code. */
         int max_nlvl = 0;
         counts2d counts = { 0 };
 
@@ -87,7 +86,7 @@ int i = 0, j = 0;
       }/*THEN*/
       else {
 
-        /* along the lines of Hartemink's discretisation code. */
+        /* along the lines of Hartemink's discretization code. */
         int max_nlvl = 0;
         counts3d counts = { 0 };
 
@@ -128,14 +127,13 @@ int i = 0, j = 0;
       break;
 
     default:
-      error("uknown mutual information estimator.");
+      error("unknown mutual information estimator.");
 
   }/*SWITCH*/
 
 }/*MI_MATRIX_DISCRETE*/
 
-/* compute all the pairwise mutual information coefficients between Gaussian
- * variables. */
+/* compute all the pairwise mutual informations between Gaussian variables. */
 static void mi_matrix_gaussian(uppertriangular mim, tabular data, double *sse,
     mi_estimator_e est, bool debugging) {
 
@@ -175,13 +173,13 @@ double cor = 0;
       break;
 
     default:
-      error("uknown mutual information estimator.");
+      error("unknown mutual information estimator.");
 
   }/*SWITCH*/
 
 }/*MI_MATRIX_GAUSSIAN*/
 
-uppertriangular estimate_mi_matrix(SEXP data, SEXP complete, SEXP conditional,
+static uppertriangular estimate_mi_matrix(SEXP data, SEXP conditional,
     mi_estimator_e est, bool debugging) {
 
 int ncol = length(data);
@@ -199,14 +197,11 @@ uppertriangular mimatrix = { 0 };
     int clevels = 0, *cond = NULL;
 
     /* extract the data. */
-    tabular dt = tabular_from_SEXP(data, 0, 0);
-    meta_copy_names(&(dt.m), 0, data);
-    meta_init_flags(&(dt.m), 0, complete, R_NilValue);
-    /* the variable names are the dimension names of the mutual information
-     * matrix. */
+    tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
+    /* variable names are the dimension names of the mutual information matrix. */
     uppertriangular_copy_names(&mimatrix, dt.m.names);
 
-    /* only TAN uses a conditional variable, so assume it's discrete and go ahead. */
+    /* only TAN uses a conditional variable; assume it's discrete, go ahead. */
     if (conditional != R_NilValue) {
 
       cond = INTEGER(conditional);
@@ -224,14 +219,11 @@ uppertriangular mimatrix = { 0 };
 
     /* extract the data, cache means and variances . */
     double *sse = NULL;
-    tabular dt = tabular_from_SEXP(data, 0, 0);
-    meta_copy_names(&(dt.m), 0, data);
-    meta_init_flags(&(dt.m), 0, complete, R_NilValue);
+    tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
     tabular_cache_means(&dt, 0);
     sse = Calloc1D(ncol, sizeof(double));
     c_ssevec(dt.ccol, sse, dt.mean, dt.m.nobs, dt.m.ncols, 0);
-    /* the variable names are the dimension names of the mutual information
-     * matrix. */
+    /* variable names are the dimension names of the mutual information matrix. */
     uppertriangular_copy_names(&mimatrix, dt.m.names);
 
     /* compute the pairwise mutual information coefficients. */
@@ -243,9 +235,10 @@ uppertriangular mimatrix = { 0 };
   }/*THEN*/
   else {
 
-    error("uknown mutual information estimator.");
+    FreeUPPERTRIANGULAR(mimatrix);
+    error("unknown mutual information estimator.");
 
-  }/*THEN*/
+  }/*ELSE*/
 
   return mimatrix;
 
@@ -253,7 +246,7 @@ uppertriangular mimatrix = { 0 };
 
 /* ARACNE structure learning algorithm. */
 SEXP aracne(SEXP data, SEXP estimator, SEXP whitelist, SEXP blacklist,
-    SEXP complete, SEXP debug) {
+    SEXP debug) {
 
 int i = 0, j = 0, k = 0, ncol = length(data), narcs = ncol * (ncol - 1) / 2;
 int *wl = NULL, *bl = NULL;
@@ -263,10 +256,10 @@ mi_estimator_e est = mi_to_enum(CHAR(STRING_ELT(estimator, 0)));
 SEXP arcs, nodes, wlist, blist;
 uppertriangular mimatrix = { 0 };
 
-  PROTECT(nodes = getAttrib(data, R_NamesSymbol));
+  nodes = getAttrib(data, R_NamesSymbol);
 
   /* estimate the mutual information matrix. */
-  mimatrix = estimate_mi_matrix(data, complete, R_NilValue, est, debugging);
+  mimatrix = estimate_mi_matrix(data, R_NilValue, est, debugging);
 
   exclude = Calloc1D(uppertriangular_size(mimatrix), sizeof(short int));
 
@@ -310,14 +303,15 @@ uppertriangular mimatrix = { 0 };
   /* add back whitelisted arcs. */
   if ((!isNull(whitelist)) && (length(whitelist) > 0)) {
 
-    PROTECT(wlist = arc_hash(whitelist, nodes, TRUE, TRUE));
+    PROTECT(wlist = arcs2coords(whitelist, nodes, TRUE));
     wl = INTEGER(wlist);
+
+    if (debugging)
+      Rprintf("* adding back whitelisted arcs.\n");
 
     for (i = 0; i < length(wlist); i++) {
 
       if (debugging) {
-
-        Rprintf("* adding back whitelisted arcs.\n");
 
         if (exclude[wl[i]] == 1) {
 
@@ -349,14 +343,15 @@ uppertriangular mimatrix = { 0 };
   /* remove blacklisted arcs. */
   if ((!isNull(blacklist)) && (length(blacklist) > 0)) {
 
-    PROTECT(blist = arc_hash(blacklist, nodes, TRUE, TRUE));
+    PROTECT(blist = arcs2coords(blacklist, nodes, TRUE));
     bl = INTEGER(blist);
+
+    if (debugging)
+      Rprintf("* removing blacklisted arcs.\n");
 
     for (i = 0; i < length(blist); i++) {
 
       if (debugging) {
-
-        Rprintf("* removing blacklisted arcs.\n");
 
         if (exclude[bl[i]] == 0) {
 
@@ -404,52 +399,41 @@ uppertriangular mimatrix = { 0 };
   FreeUPPERTRIANGULAR(mimatrix);
   Free1D(exclude);
 
-  UNPROTECT(1);
-
   return arcs;
 
 }/*ARACNE*/
 
-static int chow_liu_blacklist(int *blacklist, int *length, int *hash) {
-
-  for (int k = 0; k < *length; k++)
-    if (*hash == blacklist[k])
-      return TRUE;
-
-  return FALSE;
-
-}/*CHOW_LIU_BLACKLIST*/
-
 /* Chow-Liu structure learning algorithm. */
 SEXP chow_liu(SEXP data, SEXP nodes, SEXP estimator, SEXP whitelist,
-    SEXP blacklist, SEXP complete, SEXP conditional, SEXP debug) {
+    SEXP blacklist, SEXP conditional, SEXP debug) {
 
 int i = 0, j = 0, k = 0, debug_coord[2], ncol = length(data);
-int narcs = 0, nwl = 0, nbl = 0, *depth = NULL;
+int narcs = 0, nwl = 0, *depth = NULL;
 int *wl = NULL, *bl = NULL, *poset = NULL;
 short int *include = NULL;
-bool debugging = isTRUE(debug);
+bool debugging = isTRUE(debug), *blacklisted = NULL;
 mi_estimator_e est = mi_to_enum(CHAR(STRING_ELT(estimator, 0)));
 SEXP arcs, wlist, blist;
 uppertriangular mimatrix = { 0 };
 
   /* estimate the mutual information matrix. */
-  mimatrix = estimate_mi_matrix(data, complete, conditional, est, debugging);
+  mimatrix = estimate_mi_matrix(data, conditional, est, debugging);
 
   include = Calloc1D(uppertriangular_size(mimatrix), sizeof(short int));
 
   /* add whitelisted arcs first. */
   if ((!isNull(whitelist)) && (length(whitelist) > 0)) {
 
-    PROTECT(wlist = arc_hash(whitelist, nodes, TRUE, TRUE));
+    PROTECT(wlist = arcs2coords(whitelist, nodes, TRUE));
     wl = INTEGER(wlist);
     nwl = length(wlist);
+
+    if (debugging)
+      Rprintf("* adding whitelisted arcs first.\n");
 
     for (i = 0; i < nwl; i++) {
 
       if (debugging) {
-
-        Rprintf("* adding whitelisted arcs first.\n");
 
         if (include[wl[i]] == 0) {
 
@@ -478,16 +462,22 @@ uppertriangular mimatrix = { 0 };
 
   }/*THEN*/
 
-  /* cache blacklisted arcs. */
+  /* mark the blacklisted arcs. */
+  blacklisted = Calloc1D(uppertriangular_size(mimatrix), sizeof(bool));
+
   if ((!isNull(blacklist)) && (length(blacklist) > 0)) {
 
-    PROTECT(blist = arc_hash(blacklist, nodes, TRUE, TRUE));
+    PROTECT(blist = arcs2coords(blacklist, nodes, TRUE));
     bl = INTEGER(blist);
-    nbl = length(blist);
+
+    for (i = 0; i < length(blist); i++)
+      blacklisted[bl[i]] = TRUE;
+
+    UNPROTECT(1);
 
   }/*THEN*/
 
-  /* sort the mutual information coefficients and keep track of the elements' index.  */
+  /* sort the mutual informations and keep track of the elements' index. */
   poset = Calloc1D(uppertriangular_size(mimatrix), sizeof(int));
   for (i = 0; i < uppertriangular_size(mimatrix); i++)
     poset[i] = i;
@@ -507,20 +497,17 @@ uppertriangular mimatrix = { 0 };
     if (include[poset[i]] == 1)
       continue;
 
-    if (bl) {
+    /* arc blacklisted, skipping. */
+    if (blacklisted[poset[i]]) {
 
-      if (chow_liu_blacklist(bl, &nbl, poset + i)) {
+      if (debugging) {
 
-        if (debugging) {
-
-          Rprintf("* arc %s - %s is blacklisted, skipping.\n",
-            NODE(debug_coord[0]), NODE(debug_coord[1]));
-
-        }/*THEN*/
-
-        continue;
+        Rprintf("* arc %s - %s is blacklisted, skipping.\n",
+          LABEL(nodes, debug_coord[0]), LABEL(nodes, debug_coord[1]));
 
       }/*THEN*/
+
+      continue;
 
     }/*THEN*/
 
@@ -530,7 +517,7 @@ uppertriangular mimatrix = { 0 };
       if (debugging) {
 
         Rprintf("* arc %s - %s introduces cycles, skipping.\n",
-          NODE(debug_coord[0]), NODE(debug_coord[1]));
+          LABEL(nodes, debug_coord[0]), LABEL(nodes, debug_coord[1]));
 
       }/*THEN*/
 
@@ -541,7 +528,8 @@ uppertriangular mimatrix = { 0 };
     if (debugging) {
 
       Rprintf("* adding arc %s - %s with mutual information %lf.\n",
-        NODE(debug_coord[0]), NODE(debug_coord[1]), mimatrix.mat[i]);
+        LABEL(nodes, debug_coord[0]), LABEL(nodes, debug_coord[1]),
+        mimatrix.mat[i]);
 
     }/*THEN*/
 
@@ -552,9 +540,6 @@ uppertriangular mimatrix = { 0 };
 
   }/*FOR*/
 
-  if ((!isNull(blacklist)) && (length(blacklist) > 0))
-    UNPROTECT(1);
-
   /* sanity check for blacklist-related madnes. */
   if (narcs != ncol - 1) {
 
@@ -562,6 +547,7 @@ uppertriangular mimatrix = { 0 };
     FreeUPPERTRIANGULAR(mimatrix);
     Free1D(include);
     Free1D(poset);
+    Free1D(blacklisted);
 
     error("learned %d arcs instead of %d, this is not a tree spanning all the nodes.",
       narcs, ncol - 1);
@@ -588,6 +574,7 @@ uppertriangular mimatrix = { 0 };
   FreeUPPERTRIANGULAR(mimatrix);
   Free1D(include);
   Free1D(poset);
+  Free1D(blacklisted);
 
   return arcs;
 
@@ -614,7 +601,7 @@ SEXP try, try2, result;
   depth[INT(try2) - 1] = 1;
 
   if (debugging)
-    Rprintf("> root node (depth 1) is %s.\n", NODE(INT(try2) - 1));
+    Rprintf("> root node (depth 1) is %s.\n", LABEL(nodes, INT(try2) - 1));
 
   for (d = 1; d <= nnodes; d++) {
 
@@ -623,26 +610,19 @@ SEXP try, try2, result;
 
     for (i = 0; i < narcs; i++) {
 
-      for (j = 0; j < nnodes; j++) {
+      /* follow the arcs out of nodes at the current depth, to unvisited nodes. */
+      if ((depth[a[i + narcs] - 1] == d) && (depth[a[i] - 1] == 0)) {
 
-        /* disregard nodes at the wrong depth. */
-        if (depth[j] != d)
-          continue;
+        if (debugging)
+          Rprintf("  * found node %s.\n", LABEL(nodes, a[i] - 1));
 
-        if ((a[i + narcs] == (j + 1)) && (depth[a[i] - 1] == 0)) {
+        /* save the depth at which the node was found. */
+        depth[a[i] - 1] = d + 1;
 
-          if (debugging)
-            Rprintf("  * found node %s.\n", NODE(a[i] - 1));
+        /* update the counter of the traversed nodes. */
+        traversed++;
 
-          /* save the depth at which the node was found. */
-          depth[a[i] - 1] = d + 1;
-
-          /* update the counter of the traversed nodes. */
-          traversed++;
-
-        }/*THEN*/
-
-      }/*FOR*/
+      }/*THEN*/
 
     }/*FOR*/
 

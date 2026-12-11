@@ -7,70 +7,46 @@
 #include "../minimal/data.frame.h"
 #include "scores.h"
 
-double c_fast_ccgnal(double *xx, double **gp, int ngp, int nobs,
+static double c_fast_ccgnal(double *xx, double **gp, int ngp, int nobs,
     int *config, int nconfig, double k) {
 
-int i = 0, j = 0, nc = 0;
+int i = 0, j = 0, nc = 0, nsd = (!config) ? 1 : nconfig;
 double res = 0, *fitted = NULL, *sd = NULL;
 
-  /* allocate the fitted values and the standard error. */
+  /* allocate the fitted values and the standard errors. */
   fitted = Calloc1D(nobs, sizeof(double));
-  sd = Calloc1D((!config) ? 1 : nconfig, sizeof(double));
+  sd = Calloc1D(nsd, sizeof(double));
 
-  /* if the regression is conditional on config, iterate over its values,
-   * otherwise fit using the whole sample. */
-  if (!config) {
-
+  /* fit the regression, conditional on config if it is available. */
+  if (!config)
     c_ols(gp, xx, nobs, ngp, fitted, NULL, NULL, sd, &nc, TRUE);
+  else
+    c_cls(gp, xx, config, nobs, ngp, nconfig, fitted, NULL, NULL, sd, &nc,
+      TRUE);
 
-    /* compute the log-likelihood. */
-    if ((*sd < MACHINE_TOL) || (nc == 0)) {
+  /* singular models (also with undefined standard errors) and models with
+   * no locally-complete observations score -Inf. */
+  for (i = 0; i < nsd; i++)
+    if ((sd[i] < MACHINE_TOL) || ISNAN(sd[i]))
+      break;
 
-      /* singular distributions and those with no locally-complete observations
-       * are scored to prevent their selection in structure learning. */
-      res = R_NegInf;
+  if ((nc == 0) || (i < nsd)) {
 
-    }/*THEN*/
-    else {
-
-      for (j = 0; j < nobs; j++)
-        if (!ISNAN(xx[j]) && !ISNAN(fitted[j]) && !ISNAN(*sd))
-          res += dnorm(xx[j], fitted[j], *sd, TRUE);
-
-    }/*ELSE*/
+    res = R_NegInf;
 
   }/*THEN*/
   else {
 
-    c_cls(gp, xx, config, nobs, ngp, nconfig, fitted, NULL, NULL, sd, &nc,
-      TRUE);
-
-    /* if any standard error is zero, the model is singular; if it is undefined,
-     * there are no locally-complete observations. */
-    for (i = 0; i < nconfig; i++) {
-
-      if ((sd[i] < MACHINE_TOL) || ISNAN(sd[i])) {
-
-        res = R_NegInf;
-        goto end;
-
-      }/*FOR*/
-
-    }/*FOR*/
-
-    /* if the model is not singular compute the log-likelihood. */
+    /* average the log-likelihood over the locally-complete observations... */
     for (j = 0; j < nobs; j++)
-      if (!ISNAN(xx[j]) && !ISNAN(fitted[j]) && !ISNAN(sd[config[j] - 1]))
-        res += dnorm(xx[j], fitted[j], sd[config[j] - 1], TRUE);
+      if (!ISNAN(xx[j]) && !ISNAN(fitted[j]))
+        res += dnorm(xx[j], fitted[j], sd[(!config) ? 0 : config[j] - 1],
+                 TRUE);
+    res /= nc;
+    /* ... and add the penalty term, scaled by the original sample size. */
+    res -= k / nobs * (ngp + 2) * nsd;
 
   }/*ELSE*/
-
-  /* average over the locally-complete data... */
-  res /= nc;
-  /* and add the penalty term, scaled by the original sample size. */
-  res -= k / nobs * (ngp + 2) * ((!config) ? 1 : nconfig);
-
-end:
 
   Free1D(fitted);
   Free1D(sd);
@@ -79,122 +55,102 @@ end:
 
 }/*C_FAST_CCGNAL*/
 
-double ccgnal(SEXP x, SEXP parents, int *type, int np, int ndp, double k) {
+double nal_cgnode(SEXP target, sparse_amat sam, tabular dt, double k,
+    bool debugging) {
 
-int i = 0, j = 0, l = 0, nobs = length(x), nconfig = 0, ngp = np - ndp;
+double nal = 0, **gp = NULL;
+int i = 0, it = 0, npar = 0, node_col = 0, node = 0;
+int ndp = 0, ngp = 0, nconfig = 0;
 int **dp = NULL, *nlevels = NULL, *config = NULL;
-double res = 0, **gp = NULL;
-SEXP temp;
+const char *t = CHAR(STRING_ELT(target, 0));
+bool node_discrete = FALSE;
 
-  /* extract the discrete parents and build configurations. */
-  dp = Calloc1D(ndp, sizeof(int *));
-  gp = Calloc1D(ngp, sizeof(double *));
-  config = Calloc1D(nobs, sizeof(int));
-  nlevels = Calloc1D(ndp, sizeof(int));
-  for (i = 0, j = 0, l = 0; i < np; i++)
-    if (type[i] == INTSXP) {
+  /* get the parents of the node from the sparse adjacency matrix. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
 
-      temp = VECTOR_ELT(parents, i);
-      dp[j] = INTEGER(temp);
-      nlevels[j++] = NLEVELS(temp);
+  /* locate the node's column in the tabular data. */
+  node_col = tabular_column(dt, t);
+  node = dt.map[node_col];
+  node_discrete = dt.m.flag[node_col].discrete;
 
-    }/*THEN*/
-    else {
-
-      gp[l++] = REAL(VECTOR_ELT(parents, i));
-
-    }/*ELSE*/
-  c_fast_config(dp, nobs, ndp, nlevels, config, &nconfig, 1);
-
-  res = c_fast_ccgnal(REAL(x), gp, ngp, nobs, config, nconfig, k);
-
-  Free1D(dp);
-  Free1D(gp);
-  Free1D(config);
-  Free1D(nlevels);
-
-  return res;
-
-}/*CCGNAL*/
-
-double nal_cgnode(SEXP target, SEXP x, SEXP data, double k, bool debugging) {
-
-double nal = 0;
-int i = 0, nparents = 0, *type = NULL, cur_type = 0, dparents = 0;
-char *t = (char *)CHAR(STRING_ELT(target, 0));
-SEXP nodes, node_t, parents, data_t, parent_vars, config;
-
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  nparents = length(parents);
-  /* extract the node's column from the data frame. */
-  PROTECT(data_t = c_dataframe_column(data, target, TRUE, FALSE));
-
-  if (nparents == 0) {
+  if (npar == 0) {
 
     /* no parents, reuse the marginal likelihoods. */
-    if (TYPEOF(data_t) == INTSXP)
-      nal = nal_dnode_root(data_t, k);
+    if (node_discrete)
+      nal = nal_dnode_root(dt.dcol[node], dt.nlvl[node], dt.m.nobs, k);
     else
-      nal = glik_incomplete(data_t, k);
+      nal = glik_incomplete(dt.ccol[node], dt.m.nobs, k);
 
   }/*THEN*/
   else {
 
-    /* extract the parents' columns from the data frame. */
-    PROTECT(parent_vars = c_dataframe_column(data, parents, FALSE, FALSE));
-    /* find out which kind of parents the node has, and count discrete parents
-     * (all the others are continuous). */
-    type = Calloc1D(nparents, sizeof(int));
+    /* gather the discrete and continuous parents' columns separately. */
+    dp = Calloc1D(npar, sizeof(int *));
+    nlevels = Calloc1D(npar, sizeof(int));
+    gp = Calloc1D(npar, sizeof(double *));
 
-    for (i = 0; i < nparents; i++) {
+    for (i = 0; i < npar; i++) {
 
-      cur_type = TYPEOF(VECTOR_ELT(parent_vars, i));
-      dparents += (cur_type == INTSXP);
-      type[i] = cur_type;
+      int pc = tabular_column(dt, sam.labels[sam.colidx[sam.rowptr[it] + i]]);
+      int slot = dt.map[pc];
+
+      if (dt.m.flag[pc].discrete) {
+
+        dp[ndp] = dt.dcol[slot];
+        nlevels[ndp++] = dt.nlvl[slot];
+
+      }/*THEN*/
+      else {
+
+        gp[ngp++] = dt.ccol[slot];
+
+      }/*ELSE*/
 
     }/*FOR*/
 
-    if (TYPEOF(data_t) == INTSXP) {
+    /* build the configurations of the discrete parents. */
+    if (ndp > 0) {
 
-      /* discrete nodes are not allowed to have continuous parents; then reuse
-       * the conditional discrete likelihood.*/
-     if (dparents != nparents) {
+      config = Calloc1D(dt.m.nobs, sizeof(int));
+      c_fast_config(dp, dt.m.nobs, ndp, nlevels, config, &nconfig, 1);
 
-       nal = R_NegInf;
+    }/*THEN*/
 
-     }/*THEN*/
-     else {
+    if (node_discrete && (ngp > 0)) {
 
-       PROTECT(config = c_configurations(parent_vars, TRUE, TRUE));
-       nal = nal_dnode_parents(data_t, config, k);
-       UNPROTECT(1);
+      /* discrete nodes are not allowed to have continuous parents. */
+      nal = R_NegInf;
 
-     }/*ELSE*/
+    }/*THEN*/
+    else if (node_discrete) {
+
+      /* reuse the conditional discrete likelihood. */
+      nal = nal_dnode_parents(dt.dcol[node], dt.nlvl[node], config, nconfig,
+              dt.m.nobs, k);
+
+    }/*THEN*/
+    else if (ndp == 0) {
+
+      nal = cglik_incomplete(dt.ccol[node], dt.m.nobs, gp, ngp, k);
 
     }/*THEN*/
     else {
 
-      if (dparents == 0)
-        nal = cglik_incomplete(data_t, data, parents, k);
-      else
-        nal = ccgnal(data_t, parent_vars, type, nparents, dparents, k);
+      nal = c_fast_ccgnal(dt.ccol[node], gp, ngp, dt.m.nobs, config, nconfig,
+              k);
 
     }/*ELSE*/
 
-    Free1D(type);
-
-    UNPROTECT(1);
+    Free1D(dp);
+    Free1D(nlevels);
+    Free1D(gp);
+    Free1D(config);
 
   }/*ELSE*/
 
   if (debugging)
     Rprintf("  > log-likelihood is %lf.\n", nal);
-
-  UNPROTECT(1);
 
   return nal;
 

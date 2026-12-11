@@ -42,12 +42,12 @@ check.fit.vs.data = function(fitted, data, subset, reorder = FALSE) {
     if (length(subset) > length(fitted.names))
       stop("the data have more variables than the network.")
     # all the variables in the subset must be present in the data.
-    absent = (subset %!in% names(data))
+    absent = (subset %notin% names(data))
     if (any(absent))
       stop("required variables '", paste(subset[absent], collapse = " "),
            "' are not present in the data.")
     # all the variables in the subset must also be present in the network.
-    absent = (subset %!in% fitted.names)
+    absent = (subset %notin% fitted.names)
     if (any(absent))
       stop("required variables '", paste(subset[absent], collapse = " "),
            "' are not present in the network.")
@@ -82,47 +82,10 @@ reorder.data.and.metadata = function(data, network) {
   metadata$latent.nodes = metadata$latent.nodes[nodes]
 
   # reorder the columns and reattach the metadata.
-  data = data[, nodes]
+  data = data[, nodes, drop = FALSE]
   attr(data, "metadata") = metadata
 
   return(data)
 
 }#REORDER.DATA.AND.METADATA
-
-# check bn.fit.{d,g}node metadata against the data it's used with.
-check.fit.node.vs.data = function(fitted, data) {
-
-  relevant = c(fitted$node, fitted$parents)
-  # check which type of data we are dealing with.
-  type = data.type(data)
-
-  # check whether all relevant nodes are in the data.
-  if (any(relevant %!in% names(data)))
-    stop("not all required nodes are present in the data.")
-  # data type versus network type.
-  if (is(fitted, "bn.fit.dnode") && (type == "continuous"))
-      stop("continuous data and discrete network.")
-  if (is(fitted, "bn.fit.gnode") &&
-      (type %in% discrete.data.types))
-    stop("discrete data and continuous network.")
-  # double-check the levels of the variables against those of the nodes.
-  if (is(fitted, "bn.fit.dnode")) {
-
-    for (node in relevant) {
-
-      data.levels = levels(data[, node])
-      if (length(relevant) == 1)
-        node.levels = dimnames(fitted$prob)[[1]]
-      else
-        node.levels = dimnames(fitted$prob)[[node]]
-
-      if (!identical(data.levels, node.levels))
-        stop("the levels of node '", node, "' do not match the levels of the ",
-             "corresponding variable in the data.")
-
-    }#FOR
-
-  }#THEN
-
-}#CHECK.FIT.NODE.VS.DATA
 

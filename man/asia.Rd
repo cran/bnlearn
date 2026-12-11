@@ -13,25 +13,26 @@ data(asia)
 }
 \format{
 
-  The \code{asia} data set contains the following variables:
+  The \code{asia} data set contains 5000 observations of the following 8
+  variables:
   \itemize{
 
-    \item \code{D} (\emph{dyspnoea}), a two-level factor with levels \code{yes}
-      and \code{no}.
-    \item \code{T} (\emph{tuberculosis}), a two-level factor with levels
-      \code{yes} and \code{no}.
-    \item \code{L} (\emph{lung cancer}), a two-level factor with levels
-      \code{yes} and \code{no}.
-    \item \code{B} (\emph{bronchitis}), a two-level factor with levels
-      \code{yes} and \code{no}.
-    \item \code{A} (\emph{visit to Asia}), a two-level factor with levels
-      \code{yes} and \code{no}.
-    \item \code{S} (\emph{smoking}), a two-level factor with levels \code{yes}
-      and \code{no}.
-    \item \code{X} (\emph{chest X-ray}), a two-level factor with levels
-      \code{yes} and \code{no}.
-    \item \code{E} (\emph{tuberculosis versus lung cancer/bronchitis}), a
-      two-level factor with levels \code{yes} and \code{no}.
+    \item \code{A} (\emph{visit to Asia}): a two-level factor with levels
+      \code{no} and \code{yes}.
+    \item \code{S} (\emph{smoking}): a two-level factor with levels \code{no}
+      and \code{yes}.
+    \item \code{T} (\emph{tuberculosis}): a two-level factor with levels
+      \code{no} and \code{yes}.
+    \item \code{L} (\emph{lung cancer}): a two-level factor with levels
+      \code{no} and \code{yes}.
+    \item \code{B} (\emph{bronchitis}): a two-level factor with levels
+      \code{no} and \code{yes}.
+    \item \code{E} (\emph{either tuberculosis or lung cancer}): a two-level
+      factor with levels \code{no} and \code{yes}.
+    \item \code{X} (\emph{positive chest X-ray}): a two-level factor with
+      levels \code{no} and \code{yes}.
+    \item \code{D} (\emph{dyspnoea}): a two-level factor with levels \code{no}
+      and \code{yes}.
 
   }
 
@@ -48,9 +49,10 @@ data(asia)
   as neither does the presence or absence of dyspnoea.}
 
   Standard learning algorithms are not able to recover the true structure of
-  the network because of the presence of a node (\code{E}) with conditional
-  probabilities equal to both 0 and 1. Monte Carlo tests seem to behave
-  better than their parametric counterparts.
+  the network for two reasons: the presence of a node (\code{E}) with
+  conditional probabilities equal to both 0 and 1; and the small number of
+  observations (42) with a visit to Asia, which makes it difficult to detect
+  the arc between \code{A} and \code{T}.
 
   The complete BN can be downloaded from
   \url{https://www.bnlearn.com/bnrepository/}.
@@ -58,9 +60,9 @@ data(asia)
 }
 \source{
 
-  Lauritzen S, Spiegelhalter D (1988). "Local Computation with Probabilities
-	  on Graphical Structures and their Application to Expert Systems (with
-	  discussion)." \emph{Journal of the Royal Statistical Society: Series B},
+  Lauritzen SL, Spiegelhalter DJ (1988). "Local Computations with Probabilities
+    on Graphical Structures and Their Application to Expert Systems (with
+    discussion)." \emph{Journal of the Royal Statistical Society: Series B},
     \strong{50}(2):157--224.
 
 }
@@ -70,5 +72,9 @@ data(asia)
 # create and plot the network structure.
 dag = model2network("[A][S][T|A][L|S][B|S][D|B:E][E|T:L][X|E]")
 \dontrun{graphviz.plot(dag)}
+# learn the parameters of the network from the data.
+fitted = bn.fit(dag, asia)
+# E is a deterministic function of T and L.
+fitted$E
 }
 \keyword{datasets}

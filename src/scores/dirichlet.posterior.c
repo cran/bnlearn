@@ -1,27 +1,70 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
 #include "../core/sets.h"
+#include "../core/sort.h"
 #include "../minimal/common.h"
 #include "../minimal/data.frame.h"
 #include "scores.h"
 
-/* posterior Dirichlet probability (covers BD and K2 scores). */
-double dpost(SEXP x, SEXP iss, int per_cell, SEXP exp) {
+/* relabel the configurations as dense 1-based codes (complete data only). */
+static int densify_config(int *config, int nobs) {
 
-int i = 0, k = 0, num = length(x);
-int llx = NLEVELS(x), *xx = INTEGER(x), *n = NULL;
+int i = 0, k = 0;
+int *sorted = NULL;
+
+  if (nobs == 0)
+    return 0;
+
+  /* collect the distinct configuration codes in ascending order. */
+  sorted = Calloc1D(nobs, sizeof(int));
+  memcpy(sorted, config, nobs * sizeof(int));
+  i_sort(sorted, NULL, nobs);
+  for (i = 1; i < nobs; i++)
+    if (sorted[i] != sorted[k])
+      sorted[++k] = sorted[i];
+  k++;
+
+  /* remap every configuration to its 1-based rank by binary search. */
+  for (i = 0; i < nobs; i++) {
+
+    int lo = 0, hi = k - 1, mid = 0;
+
+    while (lo <= hi) {
+
+      mid = (lo + hi) / 2;
+      if (sorted[mid] < config[i])
+        lo = mid + 1;
+      else if (sorted[mid] > config[i])
+        hi = mid - 1;
+      else
+        break;
+
+    }/*WHILE*/
+
+    config[i] = mid + 1;
+
+  }/*FOR*/
+
+  Free1D(sorted);
+
+  return k;
+
+}/*DENSIFY_CONFIG*/
+
+/* posterior Dirichlet probability (covers BD and K2 scores). */
+static double dpost(int *xx, int llx, int num, SEXP iss, bool per_cell,
+    SEXP exp) {
+
+int i = 0, k = 0, *n = NULL;
 double imaginary = 0, alpha = 0, res = 0;
 
-  /* the correct vaules for the hyperparameters alpha are documented in
-   * "Learning Bayesian Networks: The Combination of Knowledge and Statistical
-   * Data" by Heckerman, Geiger & Chickering (1995), page 17. */
+  /* hyperparameters as in Heckerman, Geiger & Chickering (1995), page 17. */
 
   if (per_cell) {
 
-    /* this is for K2 and BDJ, which does not define an imaginary sample size;
-     * all hyperparameters are set to 1 or 1/2 in the prior distribution. */
-    imaginary = llx;
+    /* K2 and BDJ: all hyperparameters are 1 or 1/2. */
     alpha = NUM(iss);
+    imaginary = alpha * llx;
 
   }/*THEN*/
   else {
@@ -44,10 +87,11 @@ double imaginary = 0, alpha = 0, res = 0;
   }/*THEN*/
   else {
 
-    int *e = INTEGER(exp);
+    int nexp = length(exp), *e = INTEGER(exp);
 
     for (i = 0, k = 0; i < num; i++) {
-      if (i != e[k] - 1)
+
+      if ((k >= nexp) || (i != e[k] - 1))
         n[xx[i] - 1]++;
       else
         k++;
@@ -55,7 +99,7 @@ double imaginary = 0, alpha = 0, res = 0;
     }/*FOR*/
 
     /* adjust the sample size to match the number of observational data. */
-   num -= length(exp);
+    num -= nexp;
 
   }/*ELSE*/
 
@@ -71,17 +115,16 @@ double imaginary = 0, alpha = 0, res = 0;
 }/*DPOST*/
 
 /* conditional posterior Dirichlet probability (covers BD and K2 scores). */
-double cdpost(SEXP x, SEXP y, SEXP iss, int per_cell, SEXP exp) {
+static double cdpost(int *xx, int llx, int *yy, int lly, int num, SEXP iss,
+    bool per_cell, SEXP exp) {
 
-int i = 0, j = 0, k = 0, num = length(x);
-int llx = NLEVELS(x), lly = NLEVELS(y), p = llx * lly;
-int *xx = INTEGER(x), *yy = INTEGER(y), **n = NULL, *nj = NULL;
+int i = 0, j = 0, k = 0, p = llx * lly;
+int **n = NULL, *nj = NULL;
 double imaginary = 0, alpha = 0, res = 0;
 
   if (per_cell) {
 
-    /* this is for K2 and BDJ, which does not define an imaginary sample size;
-     * all hyperparameters are set to 1 or 1/2 in the prior distribution. */
+    /* K2 and BDJ: all hyperparameters are 1 or 1/2. */
     alpha = NUM(iss);
     imaginary = alpha * p;
 
@@ -111,11 +154,11 @@ double imaginary = 0, alpha = 0, res = 0;
   }/*THEN*/
   else {
 
-    int *e = INTEGER(exp);
+    int nexp = length(exp), *e = INTEGER(exp);
 
     for (i = 0, k = 0; i < num; i++) {
 
-      if (i != e[k] - 1) {
+      if ((k >= nexp) || (i != e[k] - 1)) {
 
         n[xx[i] - 1][yy[i] - 1]++;
         nj[yy[i] - 1]++;
@@ -130,7 +173,7 @@ double imaginary = 0, alpha = 0, res = 0;
     }/*FOR*/
 
     /* adjust the sample size to match the number of observational data. */
-   num -= length(exp);
+    num -= nexp;
 
   }/*ELSE*/
 
@@ -149,39 +192,70 @@ double imaginary = 0, alpha = 0, res = 0;
 }/*CDPOST*/
 
 /* Dirichlet posterior probabilities (covers BD and K2 scores). */
-double dirichlet_node(SEXP target, SEXP x, SEXP data, SEXP iss, int per_cell,
-    SEXP prior, SEXP beta, SEXP experimental, int sparse, bool debugging) {
+double dirichlet_node(SEXP target, sparse_amat sam, tabular dt, SEXP iss,
+    bool per_cell, SEXP prior, SEXP beta, SEXP experimental, bool sparse,
+    bool debugging) {
 
-char *t = (char *)CHAR(STRING_ELT(target, 0));
+const char *t = CHAR(STRING_ELT(target, 0));
 double prob = 0, prior_prob = 0;
-SEXP nodes, node_t, data_t, exp_data, parents, parent_vars, config;
+int i = 0, node = 0, npar = 0, nconfig = 0, it = 0;
+int **par_cols = NULL, *par_lvls = NULL, *config = NULL;
+SEXP exp_data;
 
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  /* extract the node's column from the data frame. */
-  PROTECT(data_t = c_dataframe_column(data, target, TRUE, FALSE));
-  /* extract the list of eperimental data. */
+  /* get the parents of the node from the sparse adjacency matrix. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
+
+  /* locate the node's (discrete) column in the tabular data. */
+  node = dt.map[tabular_column(dt, t)];
+
+  /* the experimental data are not part of the tabular structure. */
   PROTECT(exp_data = c_dataframe_column(experimental, target, TRUE, FALSE));
+
   /* compute the prior probability component for the node. */
-  prior_prob = graph_prior_prob(prior, target, beta, nodes, debugging);
+  prior_prob = graph_prior_prob(prior, target, beta, sam, debugging);
 
-  if (length(parents) == 0) {
+  if (npar == 0) {
 
-    prob = dpost(data_t, iss, per_cell, exp_data);
+    prob = dpost(dt.dcol[node], dt.nlvl[node], dt.m.nobs, iss, per_cell,
+             exp_data);
 
   }/*THEN*/
   else {
 
-    /* generate the configurations of the parents. */
-    PROTECT(parent_vars = c_dataframe_column(data, parents, FALSE, FALSE));
-    PROTECT(config = c_configurations(parent_vars, TRUE, !sparse));
-    /* compute the marginal likelihood. */
-    prob = cdpost(data_t, config, iss, per_cell, exp_data);
+    /* gather the parent columns and their numbers of levels. */
+    par_cols = Calloc1D(npar, sizeof(int *));
+    par_lvls = Calloc1D(npar, sizeof(int));
+    for (i = 0; i < npar; i++) {
 
-    UNPROTECT(2);
+      int pc =
+        dt.map[tabular_column(dt, sam.labels[sam.colidx[sam.rowptr[it] + i]])];
+      par_cols[i] = dt.dcol[pc];
+      par_lvls[i] = dt.nlvl[pc];
+
+    }/*FOR*/
+
+    /* parent configurations, over the observed values for the sparse score. */
+    config = Calloc1D(dt.m.nobs, sizeof(int));
+    if (sparse) {
+
+      c_fast_config(par_cols, dt.m.nobs, npar, par_lvls, config, &nconfig, 0);
+      nconfig = densify_config(config, dt.m.nobs);
+
+    }/*THEN*/
+    else {
+
+      c_fast_config(par_cols, dt.m.nobs, npar, par_lvls, config, &nconfig, 1);
+
+    }/*ELSE*/
+
+    /* compute the marginal likelihood. */
+    prob = cdpost(dt.dcol[node], dt.nlvl[node], config, nconfig, dt.m.nobs,
+             iss, per_cell, exp_data);
+
+    Free1D(par_cols);
+    Free1D(par_lvls);
+    Free1D(config);
 
   }/*ELSE*/
 
@@ -192,10 +266,10 @@ SEXP nodes, node_t, data_t, exp_data, parents, parent_vars, config;
 
   }/*THEN*/
 
-  /* add the (log)prior to the marginal (log)likelihood to get the (log)posterior. */
+  /* add the log-prior to the log-likelihood to get the log-posterior. */
   prob += prior_prob;
 
-  UNPROTECT(2);
+  UNPROTECT(1);
 
   return prob;
 

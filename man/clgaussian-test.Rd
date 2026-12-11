@@ -12,8 +12,22 @@ data(clgaussian.test)
 }
 \format{
 
-  The \code{clgaussian.test} data set contains one normal (Gaussian) variable,
-  4 discrete variables and 3 conditional Gaussian variables.
+  The \code{clgaussian.test} data set contains 5000 observations of the
+  following 8 variables:
+  \itemize{
+
+    \item \code{A}: a two-level factor with levels \code{a} and \code{b}.
+    \item \code{B}: a three-level factor with levels \code{a}, \code{b} and
+      \code{c}.
+    \item \code{C}: a four-level factor with levels \code{a}, \code{b},
+      \code{c} and \code{d}.
+    \item \code{D}: a conditional Gaussian variable.
+    \item \code{E}: a conditional Gaussian variable.
+    \item \code{F}: a two-level factor with levels \code{a} and \code{b}.
+    \item \code{G}: a conditional Gaussian variable.
+    \item \code{H}: a normal (Gaussian) variable.
+
+  }
 
 }
 \note{

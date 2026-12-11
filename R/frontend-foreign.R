@@ -2,6 +2,7 @@
 # read a BIF file into a bn.fit object.
 read.bif = function(file, debug = FALSE) {
 
+  check.logical(debug)
   # load the BIF file into memory.
   lines = readLines(file)
 
@@ -17,12 +18,12 @@ write.bif = function(file, fitted) {
   if (!is(fitted, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet")))
     stop("only discrete Bayesian networks can be exported into BIF format.")
 
-  # open the file for writing.
-  fd = file(description = file, open = "w")
+  # open the file or the connection for writing.
+  target = foreign.connection(file)
+  if (target$close)
+    on.exit(close(target$fd))
 
-  write.foreign.backend(fd, fitted = fitted, format = "bif")
-
-  close(fd)
+  write.foreign.backend(target$fd, fitted = fitted, format = "bif")
 
   invisible(NULL)
 
@@ -31,6 +32,7 @@ write.bif = function(file, fitted) {
 # read a DSC file into a bn.fit object.
 read.dsc = function(file, debug = FALSE) {
 
+  check.logical(debug)
   # load the DSC file into memory.
   lines = readLines(file)
 
@@ -46,12 +48,12 @@ write.dsc = function(file, fitted) {
   if (!is(fitted, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet")))
     stop("only discrete Bayesian networks can be exported into DSC format.")
 
-  # open the file for writing.
-  fd = file(description = file, open = "w")
+  # open the file or the connection for writing.
+  target = foreign.connection(file)
+  if (target$close)
+    on.exit(close(target$fd))
 
-  write.foreign.backend(fd, fitted = fitted, format = "dsc")
-
-  close(fd)
+  write.foreign.backend(target$fd, fitted = fitted, format = "dsc")
 
   invisible(NULL)
 
@@ -60,6 +62,7 @@ write.dsc = function(file, fitted) {
 # read a NET file into a bn.fit object.
 read.net = function(file, debug = FALSE) {
 
+  check.logical(debug)
   # load the NET file into memory.
   lines = readLines(file)
 
@@ -73,14 +76,14 @@ write.net = function(file, fitted) {
   check.fit(fitted)
   # only discrete bayesian networks are supported.
   if (!is(fitted, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet")))
-    stop("only discrete Bayesian networks can be exported into DSC format.")
+    stop("only discrete Bayesian networks can be exported into NET format.")
 
-  # open the file for writing.
-  fd = file(description = file, open = "w")
+  # open the file or the connection for writing.
+  target = foreign.connection(file)
+  if (target$close)
+    on.exit(close(target$fd))
 
-  write.foreign.backend(fd, fitted = fitted, format = "net")
-
-  close(fd)
+  write.foreign.backend(target$fd, fitted = fitted, format = "net")
 
   invisible(NULL)
 
@@ -90,12 +93,12 @@ write.dot = function(file, graph) {
 
   check.bn.or.fit(graph)
 
-  # open the file for writing.
-  fd = file(description = file, open = "w")
+  # open the file or the connection for writing.
+  target = foreign.connection(file)
+  if (target$close)
+    on.exit(close(target$fd))
 
-  write.dot.backend(fd, graph = graph)
-
-  close(fd)
+  write.dot.backend(target$fd, graph = graph)
 
   invisible(NULL)
 

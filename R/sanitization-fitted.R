@@ -75,13 +75,14 @@ check.cgnode.vs.cgnode = function(new, old, keep.fitted = FALSE) {
 
     rvalue = list(coef = new$coefficients, sd = new$sd,
                   fitted = new$fitted.values, resid = new$residuals,
-                  configs = new$configs)
+                  configs = new$configs, dlevels = new$dlevels)
 
   }#THEN
   else {
 
     rvalue = list(coef = new$coefficients, sd = new$sd,
-                  fitted = NULL, resid = NULL, configs = NULL)
+                  fitted = NULL, resid = NULL, configs = NULL,
+                  dlevels = new$dlevels)
 
   }#ELSE
 
@@ -92,10 +93,67 @@ check.cgnode.vs.cgnode = function(new, old, keep.fitted = FALSE) {
   new$fitted.values = rvalue$fitted
   new$residuals = rvalue$residuals
   new$configs = rvalue$configs
+  # the configurations now follow those of the old network, and so must the
+  # metadata that describes them.
+  new$dparents = old$dparents
+  new$gparents = old$gparents
+  new$dlevels = old$dlevels
 
   return(new)
 
 }#CHECK.CGNODE.VS.CGNODE
+
+# check one zero-inflated hyper-Poisson local distribution against another.
+check.zihpnode.vs.zihpnode = function(new, old) {
+
+  # check that the two sets of parents match, and reorder to match that in the
+  # old network.
+  if (!setequal(new$parents, old$parents))
+    stop("the node ", new$node, " has different parents in the two networks.")
+
+  new$parents = old$parents
+
+  # do not check children at all, just replace them with those in the old
+  # network.
+  new$children = old$children
+
+  rvalue = list(inflation = new$inflation, intensity = new$intensity,
+                dispersion = new$dispersion)
+
+  rvalue = check.rvalue.vs.zihpnode(rvalue, old)
+
+  new$inflation = rvalue$inflation
+  new$intensity = rvalue$intensity
+
+  return(new)
+
+}#CHECK.ZIHPNODE.VS.ZIHPNODE
+
+# check one zero-inflated negative binomial local distribution against another.
+check.zinbnode.vs.zinbnode = function(new, old) {
+
+  # check that the two sets of parents match, and reorder to match that in the
+  # old network.
+  if (!setequal(new$parents, old$parents))
+    stop("the node ", new$node, " has different parents in the two networks.")
+
+  new$parents = old$parents
+
+  # do not check children at all, just replace them with those in the old
+  # network.
+  new$children = old$children
+
+  rvalue = list(inflation = new$inflation, prsucc = new$prsucc,
+                failures = new$failures)
+
+  rvalue = check.rvalue.vs.zinbnode(rvalue, old)
+
+  new$inflation = rvalue$inflation
+  new$prsucc = rvalue$prsucc
+
+  return(new)
+
+}#CHECK.ZINBNODE.VS.ZINBNODE
 
 # check one bn.fit object against another.
 check.fitted.vs.fitted = function(new, old, local = TRUE) {
@@ -104,8 +162,8 @@ check.fitted.vs.fitted = function(new, old, local = TRUE) {
   class.new = grep("net$", class(new), value = TRUE)
   class.old = grep("net$", class(old), value = TRUE)
   if (class.new != class.old)
-    stop("the first bn.fit object has class '", class.new,
-         "', the second has class '", class.old, "'.")
+    stop("one bn.fit object has class '", class.new,
+         "', the other has class '", class.old, "'.")
 
   # compare two networks at the level of the local distributions.
   if (local) {
@@ -117,15 +175,15 @@ check.fitted.vs.fitted = function(new, old, local = TRUE) {
     all.classes.new = class(new)
     class(new) = "list"
 
-    # the nodes should have the same parameterisation.
+    # the nodes should have the same parameterization.
     for (node in names(new)) {
 
       node.new = new[[node]]
       node.old = old[[node]]
 
-      if (class(node.new) != class(node.new))
-        stop("node", node, "is a '", class(node.new), "' in P and '",
-             class(node.new), "' in Q.")
+      if (class(node.new) != class(node.old))
+        stop("node ", node, " is a '", class(node.new), "' in one bn.fit ",
+             "object and a '", class(node.old), "' in the other.")
 
       if (is(node.new, c("bn.fit.dnode", "bn.fit.onode")))
         node.new = check.dnode.vs.dnode(node.new, node.old)
@@ -133,6 +191,10 @@ check.fitted.vs.fitted = function(new, old, local = TRUE) {
         node.new = check.gnode.vs.gnode(node.new, node.old)
       else if (is(node.new, "bn.fit.cgnode"))
         node.new = check.cgnode.vs.cgnode(node.new, node.old)
+      else if (is(node.new, "bn.fit.zihpnode"))
+        node.new = check.zihpnode.vs.zihpnode(node.new, node.old)
+      else if (is(node.new, "bn.fit.zinbnode"))
+        node.new = check.zinbnode.vs.zinbnode(node.new, node.old)
 
       new[[node]] = node.new
 
@@ -178,7 +240,7 @@ check.fitted.vs.fitted = function(new, old, local = TRUE) {
         levels.old = dimnames(node.old$prob)[[1]]
 
         if (!setequal(levels.new, levels.old))
-          stop("node ", node, "has different levels in the two bn.fit objects.")
+          stop("node ", node, " has different levels in the two bn.fit objects.")
 
       }#THEN
 

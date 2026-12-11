@@ -3,6 +3,8 @@
 #include "common.h"
 #include "strings.h"
 
+/* blacklist all the arcs from later tiers to earlier tiers; tiers must not be
+ * empty. */
 SEXP tiers(SEXP nodes, SEXP debug) {
 
 int i = 0, j = 0, k = 0, narcs = 0, nnodes = 0, ntiers = length(nodes);
@@ -15,7 +17,7 @@ SEXP flattened, blacklist, temp;
 
   if (!isString(nodes)) {
 
-    /* "node" is a list, each tier is an element. */
+    /* 'nodes' is a list, each tier is an element. */
     for (i = ntiers - 1; i >= 0; i--) {
 
       temp = VECTOR_ELT(nodes, i);
@@ -40,8 +42,7 @@ SEXP flattened, blacklist, temp;
   }/*THEN*/
   else {
 
-    /* "node" is a character vector, which means that each node is in its own tier
-     * and that there is no need to flatten it. */
+    /* 'nodes' is a character vector: one node per tier, nothing to flatten. */
     flattened = nodes;
     nnodes = length(nodes);
     for (i = 0; i < ntiers; i++)
@@ -66,7 +67,7 @@ SEXP flattened, blacklist, temp;
     for (j = tier_start + tier_size[i]; j < nnodes; j++) {
 
       if (debugging)
-        Rprintf("  > blacklisting %s -> %s\n", CHAR(STRING_ELT(flattened, j)), CHAR(temp));
+        Rprintf("  > blacklisting %s -> %s.\n", CHAR(STRING_ELT(flattened, j)), CHAR(temp));
 
       SET_STRING_ELT(blacklist, cur, STRING_ELT(flattened, j));
       SET_STRING_ELT(blacklist, cur + narcs, temp);

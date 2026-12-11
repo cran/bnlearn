@@ -1,4 +1,5 @@
 #include "../include/rcore.h"
+#include "sort.h"
 
 /* quick sort of an integer vector, with or without indexes. */
 void i_sort(int *array, int *indexes, int length) {
@@ -13,7 +14,7 @@ void i_sort(int *array, int *indexes, int length) {
 
 }/*I_SORT*/
 
-/* quick sort of a double vector, with or without indexes. */
+/* quick sort of a double vector without NaNs, with or without indexes. */
 void d_sort(double *array, int *indexes, int length) {
 
   if (length == 0)

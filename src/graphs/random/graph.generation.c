@@ -4,7 +4,6 @@
 #include "../../include/bn.h"
 #include "../../include/globals.h"
 #include "../../include/graph.h"
-#include "../../math/linear.algebra.h"
 #include "../../minimal/common.h"
 #include "../../minimal/strings.h"
 
@@ -12,9 +11,10 @@ static SEXP bn_base_structure(SEXP nodes, SEXP args, SEXP arcs, SEXP cached,
     double ntests, char *test, char *algo);
 static SEXP ic_2nodes(SEXP nodes, SEXP num, SEXP burn_in, SEXP max_in_degree,
     SEXP max_out_degree, SEXP max_degree, SEXP connected, SEXP debug);
-static SEXP c_ide_cozman(SEXP nodes, SEXP num, SEXP burn_in, SEXP max_in_degree,
-    SEXP max_out_degree, SEXP max_degree, SEXP connected, SEXP debug);
-static int ic_logic(int *amat, SEXP nodes, int *nnodes, int *arc, int *work,
+static SEXP c_ide_cozman(SEXP nodes, SEXP num, SEXP burn_in,
+    SEXP max_in_degree, SEXP max_out_degree, SEXP max_degree, SEXP connected,
+    SEXP debug);
+static bool ic_logic(int *amat, SEXP nodes, int *nnodes, int *arc, int *work,
     int *degree, double *max, int *in_degree, double *max_in, int *out_degree,
     double *max_out, bool cozman, int *path, int *scratch, bool debugging);
 static void print_modelstring(SEXP bn);
@@ -50,7 +50,8 @@ SEXP elnames, base, base2;
     SET_VECTOR_ELT(cached, i, base);
 
   /* generate the "bn" structure. */
-  PROTECT(res = bn_base_structure(nodes, args, arcs, cached, 0, "none", "empty"));
+  PROTECT(res = bn_base_structure(nodes, args, arcs, cached,
+          0, "none", "empty"));
 
   /* return a list if more than one bn is generated. */
   if (*n > 1) {
@@ -106,20 +107,18 @@ SEXP list, res, args, amat, arcs, cached, null, temp;
     PROTECT(list = allocVector(VECSXP, *n));
     PROTECT(null = allocVector(NILSXP, 1));
 
-    /* generate the "bn" structure, with dummy NULLs for the "arcs" and
-     * "nodes" elements (which will be initialized later on). */
-    PROTECT(res = bn_base_structure(nodes, args, null, null, 0, "none", "ordered"));
+    /* generate the "bn" structure, filling "arcs" and "nodes" later. */
+    PROTECT(res = bn_base_structure(nodes, args, null, null,
+            0, "none", "ordered"));
 
     for (k = 0; k < *n; k++) {
 
-      /* sample each arc in the upper-triangular portion of the adjacency matrix
-       * (so that node ordering is conserved) with the specified probability. */
+      /* sample the arcs in the upper triangle, preserving the ordering. */
       ORDERED_AMAT(*p);
 
-      /* generate the arc set and the cached information form the adjacency
-       * matrix. */
+      /* generate the arc set and the cached information. */
       PROTECT(arcs = amat2arcs(amat, nodes));
-      PROTECT(cached = cache_structure(nodes, amat, FALSESEXP));
+      PROTECT(cached = amat_cache_structure(nodes, amat, FALSESEXP));
       SET_VECTOR_ELT(res, 1, cached);
       SET_VECTOR_ELT(res, 2, arcs);
 
@@ -139,17 +138,16 @@ SEXP list, res, args, amat, arcs, cached, null, temp;
   }/*THEN*/
   else {
 
-    /* sample each arc in the upper-triangular portion of the adjacency matrix
-     * (so that node ordering is conserved) with the specified probability. */
+    /* sample the arcs in the upper triangle, preserving the ordering. */
     ORDERED_AMAT(*p);
 
-    /* generate the arc set and the cached information form the adjacency
-     * matrix. */
+    /* generate the arc set and the cached information. */
     PROTECT(arcs = amat2arcs(amat, nodes));
-    PROTECT(cached = cache_structure(nodes, amat, FALSESEXP));
+    PROTECT(cached = amat_cache_structure(nodes, amat, FALSESEXP));
 
     /* generate the "bn" structure. */
-    PROTECT(res = bn_base_structure(nodes, args, arcs, cached, 0, "none", "ordered"));
+    PROTECT(res = bn_base_structure(nodes, args, arcs, cached,
+            0, "none", "ordered"));
 
     PutRNGstate();
 
@@ -160,8 +158,9 @@ SEXP list, res, args, amat, arcs, cached, null, temp;
 
 }/*ORDERED_GRAPH*/
 
-/* generate a connected graph with uniform probability, subject to some
- * constraints on the degree of the nodes. */
+#undef ORDERED_AMAT
+
+/* generate a uniform connected graph, with constraints on the degrees. */
 SEXP ide_cozman_graph(SEXP nodes, SEXP num, SEXP burn_in, SEXP max_in_degree,
     SEXP max_out_degree, SEXP max_degree, SEXP connected, SEXP debug) {
 
@@ -176,8 +175,7 @@ SEXP graphlist;
       break;
 
     case 2:
-      /* Ide-Cozman has no mixing with only 2 nodes, work around with i.i.d.
-       * sampling.*/
+      /* Ide-Cozman does not mix with 2 nodes, use i.i.d. sampling. */
       if (isTRUE(connected)) {
 
         graphlist = ic_2nodes(nodes, num, burn_in, max_in_degree,
@@ -210,7 +208,8 @@ SEXP amatA, amatB, args;
   /* the list of optional arguments. */
   PROTECT(args = allocVector(VECSXP, 4));
   setAttrib(args, R_NamesSymbol,
-    mkStringVec(4, "burn.in", "max.in.degree", "max.out.degree", "max.degree"));
+    mkStringVec(4, "burn.in", "max.in.degree", "max.out.degree",
+      "max.degree"));
   SET_VECTOR_ELT(args, 0, burn_in);
   SET_VECTOR_ELT(args, 1, max_in_degree);
   SET_VECTOR_ELT(args, 2, max_out_degree);
@@ -229,11 +228,13 @@ SEXP amatA, amatB, args;
   PROTECT(arcsA = amat2arcs(amatA, nodes));
   PROTECT(arcsB = amat2arcs(amatB, nodes));
   /* generate the cached node information. */
-  PROTECT(cachedA = cache_structure(nodes, amatA, FALSESEXP));
-  PROTECT(cachedB = cache_structure(nodes, amatB, FALSESEXP));
+  PROTECT(cachedA = amat_cache_structure(nodes, amatA, FALSESEXP));
+  PROTECT(cachedB = amat_cache_structure(nodes, amatB, FALSESEXP));
   /* generate the two "bn" structures. */
-  PROTECT(resA = bn_base_structure(nodes, args, arcsA, cachedA, 0, "none", "empty"));
-  PROTECT(resB = bn_base_structure(nodes, args, arcsB, cachedB, 0, "none", "empty"));
+  PROTECT(resA = bn_base_structure(nodes, args, arcsA, cachedA,
+          0, "none", "ic-dag"));
+  PROTECT(resB = bn_base_structure(nodes, args, arcsB, cachedB,
+          0, "none", "ic-dag"));
 
   if (debugging)
     Rprintf("* no burn-in required.\n");
@@ -257,7 +258,7 @@ SEXP amatA, amatB, args;
         /* pick the graph with A -> B. */
         SET_VECTOR_ELT(list, i, resA);
 
-        /* print the model string to allow a sane debugging experience. */
+        /* print the model string for debugging. */
         if (debugging)
           print_modelstring(resA);
 
@@ -267,7 +268,7 @@ SEXP amatA, amatB, args;
         /* pick the graph with B -> A. */
         SET_VECTOR_ELT(list, i, resB);
 
-        /* print the model string to allow a sane debugging experience. */
+        /* print the model string for debugging. */
         if (debugging)
           print_modelstring(resB);
 
@@ -293,7 +294,7 @@ SEXP amatA, amatB, args;
 
     if (u <= 0.5) {
 
-      /* print the model string to allow a sane debugging experience. */
+      /* print the model string for debugging. */
       if (debugging)
         print_modelstring(resA);
 
@@ -305,7 +306,7 @@ SEXP amatA, amatB, args;
     }/*THEN*/
     else {
 
-      /* print the model string to allow a sane debugging experience. */
+      /* print the model string for debugging. */
       if (debugging)
         print_modelstring(resB);
 
@@ -320,23 +321,27 @@ SEXP amatA, amatB, args;
 
 }/*IC_2NODES*/
 
-static SEXP c_ide_cozman(SEXP nodes, SEXP num, SEXP burn_in, SEXP max_in_degree,
-    SEXP max_out_degree, SEXP max_degree, SEXP connected, SEXP debug) {
+/* sample graphs with the Ide-Cozman or the Melancon Markov chain. */
+static SEXP c_ide_cozman(SEXP nodes, SEXP num, SEXP burn_in,
+    SEXP max_in_degree, SEXP max_out_degree, SEXP max_degree, SEXP connected,
+    SEXP debug) {
 
 int i = 0, k = 0, nnodes = length(nodes), *n = INTEGER(num);
-int changed = 0, *work = NULL, *arc = NULL, *a = NULL, *burn = INTEGER(burn_in);
+int *work = NULL, *arc = NULL, *a = NULL, *burn = INTEGER(burn_in);
 int *degree = NULL, *in_degree = NULL, *out_degree = NULL;
 int *path = NULL, *scratch = NULL;
-bool debugging = isTRUE(debug), cozman = isTRUE(connected);
+bool debugging = isTRUE(debug), cozman = isTRUE(connected), tree = FALSE;
+bool changed = FALSE;
 double *max_in = REAL(max_in_degree), *max_out = REAL(max_out_degree),
   *max = REAL(max_degree);
 SEXP list, res, args, amat, arcs, cached, null, temp;
-char *label = (cozman > 0) ? "ic-dag" : "melancon";
+char *label = cozman ? "ic-dag" : "melancon";
 
   /* the list of optional arguments. */
   PROTECT(args = allocVector(VECSXP, 4));
   setAttrib(args, R_NamesSymbol,
-    mkStringVec(4, "burn.in", "max.in.degree", "max.out.degree", "max.degree"));
+    mkStringVec(4, "burn.in", "max.in.degree", "max.out.degree",
+      "max.degree"));
   SET_VECTOR_ELT(args, 0, burn_in);
   SET_VECTOR_ELT(args, 1, max_in_degree);
   SET_VECTOR_ELT(args, 2, max_out_degree);
@@ -347,11 +352,13 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
   a = INTEGER(amat);
   memset(a, '\0', nnodes * nnodes * sizeof(int));
 
-  /* initialize a simple ordered tree with n nodes, where all nodes
-   * have just one parent, except the first one that does not have
-   * any parent. */
-  for (i = 1; i < nnodes; i++)
-    a[CMC(i - 1, i, nnodes)] = 1;
+  /* start from an ordered tree (all nodes but the first have one parent), or
+   * from the empty graph if the tree violates the maximum degree. */
+  tree = cozman || (*max >= 2);
+
+  if (tree)
+    for (i = 1; i < nnodes; i++)
+      a[CMC(i - 1, i, nnodes)] = 1;
 
   /* allocate the arrays needed by SampleNoReplace. */
   arc = Calloc1D(2, sizeof(int));
@@ -366,34 +373,38 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
   in_degree = Calloc1D(nnodes, sizeof(int));
   out_degree = Calloc1D(nnodes, sizeof(int));
 
-  for (i = 0; i < nnodes; i++) {
+  if (tree) {
 
-    in_degree[i] = out_degree[i] = 1;
-    degree[i] = 2;
+    for (i = 0; i < nnodes; i++) {
 
-  }/*FOR*/
-  in_degree[0] = out_degree[nnodes - 1] = 0;
-  degree[0] = degree[nnodes - 1] = 1;
+      in_degree[i] = out_degree[i] = 1;
+      degree[i] = 2;
+
+    }/*FOR*/
+    in_degree[0] = out_degree[nnodes - 1] = 0;
+    degree[0] = degree[nnodes - 1] = 1;
+
+  }/*THEN*/
 
   GetRNGstate();
 
-  /* wait for the markov chain monte carlo simulation to reach stationarity. */
+  /* wait for the Markov chain Monte Carlo simulation to reach stationarity. */
   for (k = 0; k < *burn; k++) {
 
     if (debugging)
       Rprintf("* current model (%d):\n", k + 1);
 
-    changed = ic_logic(a, nodes, &nnodes, arc, work, degree, max, in_degree, max_in,
-                out_degree, max_out, cozman, path, scratch, debugging);
+    changed = ic_logic(a, nodes, &nnodes, arc, work, degree, max, in_degree,
+                max_in, out_degree, max_out, cozman, path, scratch, debugging);
 
-    /* print the model string to allow a sane debugging experience; note that this
-     * has a huge impact on performance, so use it with care. */
+    /* print the model string for debugging (slow, use with care). */
     if (debugging && changed) {
 
       PROTECT(null = allocVector(NILSXP, 1));
-      PROTECT(res = bn_base_structure(nodes, args, null, null, 0, "none", label));
+      PROTECT(res = bn_base_structure(nodes, args, null, null,
+              0, "none", label));
       PROTECT(arcs = amat2arcs(amat, nodes));
-      PROTECT(cached = cache_structure(nodes, amat, FALSESEXP));
+      PROTECT(cached = amat_cache_structure(nodes, amat, FALSESEXP));
       SET_VECTOR_ELT(res, 1, cached);
       SET_VECTOR_ELT(res, 2, arcs);
       print_modelstring(res);
@@ -405,55 +416,51 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
 
 #define UPDATE_NODE_CACHE(cur) \
   do { \
-          if (debugging) \
-            Rprintf("  > updating cached information about node %s.\n", NODE(cur)); \
-          memset(work, '\0', nnodes * sizeof(int)); \
-          PROTECT(temp = cache_node_structure(cur, nodes, a, nnodes, work, FALSE)); \
-          SET_VECTOR_ELT(cached, cur, temp); \
-          UNPROTECT(1); \
+    if (debugging) \
+      Rprintf("  > updating cached information about node %s.\n", LABEL(nodes, cur)); \
+    memset(work, '\0', nnodes * sizeof(int)); \
+    PROTECT(temp = amat_cache_node_structure(cur, nodes, a, nnodes, work, \
+                     FALSE)); \
+    SET_VECTOR_ELT(cached, cur, temp); \
+    UNPROTECT(1); \
   } while (0)
 
   /* return a list if more than one bn is generated. */
   if (*n > 1) {
 
     if (debugging)
-      Rprintf("* end of the burn-in iterations.\n");
+      Rprintf("* end of the burn-in.\n");
 
     PROTECT(list = allocVector(VECSXP, *n));
     PROTECT(null = allocVector(NILSXP, 1));
 
-    /* generate the "bn" structure, with dummy NULLs for the "arcs" and
-     * "nodes" elements (which will be initialized later on). */
-    PROTECT(res = bn_base_structure(nodes, args, null, null, 0, "none", label));
+    /* generate the "bn" structure, filling "arcs" and "nodes" later. */
+    PROTECT(res = bn_base_structure(nodes, args, null, null,
+            0, "none", label));
 
     for (k = 0; k < *n; k++) {
 
       if (debugging)
         Rprintf("* current model (%d):\n", *burn + k + 1);
 
-      changed = ic_logic(a, nodes, &nnodes, arc, work, degree, max, in_degree,
-                  max_in, out_degree, max_out, cozman, path, scratch, debugging);
+      changed = ic_logic(a, nodes, &nnodes, arc, work, degree, max,
+                  in_degree, max_in, out_degree, max_out, cozman, path,
+                  scratch, debugging);
 
       if (changed || (k == 0)) {
 
-        /* generate the arc set and the cached information from the adjacency
-         * matrix. */
+        /* generate the arc set and the cached information. */
         if (k > 0) {
 
-          /* if a complete "bn" object is available, we can retrieve the cached
-           * information about the nodes from the structure stored in the last
-           * iteration and update only the elements that really need it. */
+          /* reuse the cached information from the previous network, if any. */
           temp = VECTOR_ELT(VECTOR_ELT(list, k - 1), 1);
           PROTECT(cached = duplicate(temp));
 
-          /* update the first sampled nodes; both of them gain/lose either
-           * a parent or a child.  */
+          /* both sampled nodes gain or lose a parent or a child. */
           UPDATE_NODE_CACHE(arc[0] - 1);
           UPDATE_NODE_CACHE(arc[1] - 1);
 
-          /* all the parents of the second sampled node gain/lose a node in
-           * the markov blanket (the first sampled node, which shares a child
-           * with all of them). */
+          /* parents of the second node gain or lose the first as a spouse. */
           for (i = 0; i < nnodes; i++) {
 
             if ((i != arc[0] - 1) && (a[CMC(i, arc[1] - 1, nnodes)] == 1)) {
@@ -467,7 +474,7 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
         }/*THEN*/
         else {
 
-          PROTECT(cached = cache_structure(nodes, amat, FALSESEXP));
+          PROTECT(cached = amat_cache_structure(nodes, amat, FALSESEXP));
 
         }/*ELSE*/
 
@@ -475,7 +482,7 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
         SET_VECTOR_ELT(res, 1, cached);
         SET_VECTOR_ELT(res, 2, arcs);
 
-        /* print the model string to allow a sane debugging experience. */
+        /* print the model string for debugging. */
         if (debugging)
           print_modelstring(res);
 
@@ -488,8 +495,7 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
       }/*THEN*/
       else {
 
-        /* the adjacency matrix is unchanged; so we can just copy the bayesian
-         * network from the previous iteration in the k-th slot of the list. */
+        /* the adjacency matrix is unchanged, copy the previous network. */
         SET_VECTOR_ELT(list, k, VECTOR_ELT(list, k - 1));
 
       }/*ELSE*/
@@ -512,21 +518,25 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
   }/*THEN*/
   else {
 
-    if (debugging)
-      Rprintf("* end of the burn-in.\n* current model (%d):\n", *burn + 1);
+    if (debugging) {
+
+      Rprintf("* end of the burn-in.\n");
+      Rprintf("* current model (%d):\n", *burn + 1);
+
+    }/*THEN*/
 
     ic_logic(a, nodes, &nnodes, arc, work, degree, max, in_degree,
       max_in, out_degree, max_out, cozman, path, scratch, debugging);
 
-    /* generate the arc set and the cached information form the adjacency
-     * matrix. */
+    /* generate the arc set and the cached information. */
     PROTECT(arcs = amat2arcs(amat, nodes));
-    PROTECT(cached = cache_structure(nodes, amat, FALSESEXP));
+    PROTECT(cached = amat_cache_structure(nodes, amat, FALSESEXP));
 
     /* generate the "bn" structure. */
-    PROTECT(res = bn_base_structure(nodes, args, arcs, cached, 0, "none", label));
+    PROTECT(res = bn_base_structure(nodes, args, arcs, cached,
+            0, "none", label));
 
-    /* print the model string to allow a sane debugging experience. */
+    /* print the model string for debugging. */
     if (debugging)
       print_modelstring(res);
 
@@ -548,7 +558,9 @@ char *label = (cozman > 0) ? "ic-dag" : "melancon";
 
 }/*C_IDE_COZMAN*/
 
-/* helper function which does the dirty work. */
+#undef UPDATE_NODE_CACHE
+
+/* build a 'bn' object from its arcs and cached structure. */
 static SEXP bn_base_structure(SEXP nodes, SEXP args, SEXP arcs, SEXP cached,
     double ntests, char *test, char *algo) {
 
@@ -557,7 +569,8 @@ SEXP res, learning;
   /* allocate and initialize the "learning" element. */
   PROTECT(learning = allocVector(VECSXP, 6));
   setAttrib(learning, R_NamesSymbol,
-    mkStringVec(6, "whitelist", "blacklist", "test", "ntests", "algo", "args"));
+    mkStringVec(6, "whitelist", "blacklist", "test", "ntests", "algo",
+      "args"));
   SET_VECTOR_ELT(learning, 2, mkString(test));
   SET_VECTOR_ELT(learning, 3, ScalarReal(ntests));
   SET_VECTOR_ELT(learning, 4, mkString(algo));
@@ -577,30 +590,27 @@ SEXP res, learning;
 
 }/*BN_BASE_STRUCTURE*/
 
-static int ic_logic(int *amat, SEXP nodes, int *nnodes, int *arc, int *work,
+/* a single step of the Markov chain: add or remove a random arc. */
+static bool ic_logic(int *amat, SEXP nodes, int *nnodes, int *arc, int *work,
     int *degree, double *max, int *in_degree, double *max_in, int *out_degree,
     double *max_out, bool cozman, int *path, int *scratch, bool debugging) {
 
-int path_exists = 0;
+bool path_exists = FALSE;
 
   /* sample an arc (that is, two nodes different from each other). */
   SampleNoReplace(2, *nnodes, arc, work);
 
   if (amat[CMC(arc[0] - 1, arc[1] - 1, *nnodes)] == 1) {
 
-    /* if the arc (i, j) exists in the actual graph, delete the arc,
-     * provided that the underlying graph remains connected. */
+    /* delete the arc (i, j), if the graph stays connected. */
     if (debugging)
       Rprintf("  > arc %s -> %s is present.\n",
-        NODE(arc[0] - 1), NODE(arc[1] - 1));
+        LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
-    /* skip the check on connectedness for Melancon's algorithm, it's not
-     * required.  */
-    if (cozman)  {
+    /* Melancon's algorithm does not require connectedness. */
+    if (cozman) {
 
-      /* if there is a(n undirected) path in the (underlying undirected) graph
-       * from arc[0] to arc[1] other than arc[0] -> arc[1], the graph is still
-       * connected. */
+      /* still connected if another path joins arc[0] and arc[1]. */
       amat[CMC(arc[0] - 1, arc[1] - 1, *nnodes)] = 0;
       path_exists = c_has_path(arc[0] - 1, arc[1] - 1, amat, *nnodes, nodes,
                TRUE, FALSE, path, scratch, FALSE);
@@ -609,7 +619,7 @@ int path_exists = 0;
     }/*THEN*/
     else {
 
-      path_exists = 1;
+      path_exists = TRUE;
 
     }/*ELSE*/
 
@@ -617,7 +627,7 @@ int path_exists = 0;
 
       if (debugging)
         Rprintf("  @ removing arc %s -> %s.\n",
-          NODE(arc[0] - 1), NODE(arc[1] - 1));
+          LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
       /* update the adjacency matrix. */
       amat[CMC(arc[0] - 1, arc[1] - 1, *nnodes)] = 0;
@@ -628,16 +638,16 @@ int path_exists = 0;
       degree[arc[0] - 1]--;
       degree[arc[1] - 1]--;
 
-      return 1;
+      return TRUE;
 
     }/*THEN*/
     else {
 
       if (debugging)
         Rprintf("  @ not removing arc %s -> %s (graph not connected).\n",
-          NODE(arc[0] - 1), NODE(arc[1] - 1));
+          LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
-      return 0;
+      return FALSE;
 
     }/*ELSE*/
 
@@ -646,46 +656,45 @@ int path_exists = 0;
 
     /* add the arc, provided that the underlying graph remains acyclic. */
     if (debugging)
-      Rprintf("  > arc %s -> %s is not present.\n", NODE(arc[0] - 1), NODE(arc[1] - 1));
+      Rprintf("  > arc %s -> %s is not present.\n", LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
-    /* do not add the arc if this violates the constraints on the degrees of the
-     * nodes it's incident on. */
+    /* do not add arcs that violate the constraints on the degrees. */
     if ((degree[arc[0] - 1] >= *max) || (degree[arc[1] - 1] >= *max) ||
-        (out_degree[arc[0] - 1] >= *max_out) || (in_degree[arc[1] - 1] >= *max_in)) {
+        (out_degree[arc[0] - 1] >= *max_out) ||
+        (in_degree[arc[1] - 1] >= *max_in)) {
 
       if (debugging) {
 
         if (degree[arc[0] - 1] >= *max)
           Rprintf("  > node %s already has degree %d, max is %lf.\n",
-            NODE(arc[0] - 1), degree[arc[0] - 1], *max);
+            LABEL(nodes, arc[0] - 1), degree[arc[0] - 1], *max);
         if (degree[arc[1] - 1] >= *max)
           Rprintf("  > node %s already has degree %d, max is %lf.\n",
-            NODE(arc[1] - 1), degree[arc[1] - 1], *max);
+            LABEL(nodes, arc[1] - 1), degree[arc[1] - 1], *max);
         if (out_degree[arc[0] - 1] >= *max_out)
           Rprintf("  > node %s already has out-degree %d, max is %lf.\n",
-            NODE(arc[0] - 1), out_degree[arc[0] - 1], *max_out);
+            LABEL(nodes, arc[0] - 1), out_degree[arc[0] - 1], *max_out);
         if (in_degree[arc[1] - 1] >= *max_in)
           Rprintf("  > node %s already has in-degree %d, max is %lf.\n",
-            NODE(arc[1] - 1), in_degree[arc[1] - 1], *max_in);
+            LABEL(nodes, arc[1] - 1), in_degree[arc[1] - 1], *max_in);
 
         Rprintf("  > not adding arc %s -> %s (constraints!).\n",
-          NODE(arc[0] - 1), NODE(arc[1] - 1));
+          LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
       }/*THEN*/
 
-      return 0;
+      return FALSE;
 
     }/*THEN*/
 
-    /* if there is a (directed) path from arc[1] to arc[0], adding arc[0] -> arc[1]
-     * would create a cycle, so do not do it. */
+    /* do not add arc[0] -> arc[1] if there is a path from arc[1] to arc[0]. */
     path_exists = c_has_path(arc[1] - 1, arc[0] - 1, amat, *nnodes,
                     nodes, FALSE, FALSE, path, scratch, FALSE);
 
     if (!path_exists) {
 
       if (debugging)
-        Rprintf("  @ adding arc %s -> %s.\n", NODE(arc[0] - 1), NODE(arc[1] - 1));
+        Rprintf("  @ adding arc %s -> %s.\n", LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
       /* update the adjacency matrix. */
       amat[CMC(arc[0] - 1, arc[1] - 1, *nnodes)] = 1;
@@ -696,16 +705,16 @@ int path_exists = 0;
       degree[arc[0] - 1]++;
       degree[arc[1] - 1]++;
 
-      return 1;
+      return TRUE;
 
     }/*THEN*/
     else {
 
       if (debugging)
         Rprintf("  > not adding arc %s -> %s (cycles!).\n",
-          NODE(arc[0] - 1), NODE(arc[1] - 1));
+          LABEL(nodes, arc[0] - 1), LABEL(nodes, arc[1] - 1));
 
-      return 0;
+      return FALSE;
 
     }/*ELSE*/
 
@@ -718,16 +727,12 @@ static void print_modelstring(SEXP bn) {
 
 SEXP s, t;
 
-  /* allocate and populate the pairlist to be valuated. */
+  /* call modelstring() on the network and print the result. */
   PROTECT(t = s = allocLang(2));
-  /* first slot, the function name. */
   SETCAR(t, BN_ModelstringSymbol);
   t = CDR(t);
-  /* second slot, the bayesian network (the only argument). */
-  SETCAR(t,  bn);
-  /* evaluate ... */
+  SETCAR(t, bn);
   PROTECT(t = eval(s, R_GlobalEnv));
-  /* ... and print the result. */
   Rprintf("  > model string is:\n%s\n", CHAR(STRING_ELT(t, 0)));
   UNPROTECT(2);
 

@@ -4,7 +4,8 @@
 #include "../fitted/fitted.h"
 #include "loglikelihood/loglikelihood.h"
 
-void c_lw_weights(fitted_bn bn, tabular dt, double *w, bool debugging) {
+/* likelihood weights of the observations, given the evidence. */
+double c_lw_weights(fitted_bn bn, tabular dt, double *w, bool debugging) {
 
 int i = 0, max_el = 0, n = dt.m.nobs;
 double maxw = 0;
@@ -21,19 +22,20 @@ double maxw = 0;
   else if (bn.type == ZINET)
     bysample_zeroinflated_loglikelihood(bn, dt, w, TRUE, debugging);
 
-  /* rescale before exponentiating into probabilities (if possible). */
+  /* rescale by the maximum before exponentiating, for numerical stability. */
   max_el = d_which_max(w, n);
 
   if (max_el == NA_INTEGER)
-    return;
-  else if ((max_el == 1) && (w[0] == R_NegInf))
-    memset(w, '\0', n * sizeof(double));
-  else {
+    return NA_REAL;
 
-    maxw = w[max_el - 1];
+  maxw = w[max_el - 1];
+
+  if (maxw == R_NegInf)
+    memset(w, '\0', n * sizeof(double));
+  else
     for (i = 0; i < n; i++)
       w[i] = exp(w[i] - maxw);
 
-  }/*ELSE*/
+  return maxw;
 
 }/*C_LW_WEIGHTS*/

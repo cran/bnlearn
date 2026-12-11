@@ -11,7 +11,7 @@ check.fitting.method = function(method, data, allowed = available.fits) {
     check.label(method, choices = allowed, labels = fits.labels,
       argname = "parameter estimator", see = "bn.fit")
     # check that the method is applicable to the data.
-    if ((method %in% available.dbn.fits) && (type %!in% discrete.data.types))
+    if ((method %in% available.dbn.fits) && (type %notin% discrete.data.types))
       stop("parameter estimator '", method, "' may only be used with discrete data.")
     if ((method %in% c(available.gbn.fits, available.zibn.fits)) &&
         (type != "continuous"))
@@ -63,14 +63,17 @@ check.fitting.args = function(method, network, data, extra.args) {
   if (has.argument(method, "iss", fits.extra.args))
     extra.args[["iss"]] = check.iss(iss = extra.args[["iss"]], network = network)
 
-  # check the imaginary sample size in the dirichlet hierarchical parameter
-  # estimators.
+  # check the amount of pooling in hierarchical parameter estimators.
   if (has.argument(method, "alpha0", fits.extra.args))
-    extra.args[["alpha0"]] =
-      check.iss(iss = extra.args[["alpha0"]], network = network)
+    extra.args[["alpha0"]] = check.alpha0(alpha0 = extra.args[["alpha0"]])
 
   # check grouping variable in hierarchical parameter estimators.
   if (has.argument(method, "group", fits.extra.args)){
+
+    if (is.null(extra.args[["group"]]))
+      stop("the grouping variable is missing, with no default.")
+    if (!is.string(extra.args[["group"]]))
+      stop("the grouping variable must be a character string, the label of a node.")
 
     # it is sufficient to check that the grouping variable is in the network
     # because the consistency between the network and the data is checked
@@ -106,7 +109,7 @@ check.fitting.args = function(method, network, data, extra.args) {
       check.imputation.extra.args(method = extra.args[["impute"]],
         extra.args = extra.args[["impute.args"]])
 
-  # check the nunber of iterations of EM-like approaches.
+  # check the number of iterations of EM-like approaches.
   if (has.argument(method, "max.iter", fits.extra.args))
     extra.args[["max.iter"]] =
       check.max.iter(extra.args[["max.iter"]], default = 5)
@@ -156,11 +159,23 @@ check.fitting.args = function(method, network, data, extra.args) {
 
 }#CHECK.FITTING.ARGS
 
-# check the controls of the EM estimator for zero-inflated count nodes: the
-# maximum number of EM iterations, the relative convergence tolerance, and the
-# M-step type. shared by the bn.fit() methods (mle-zihp, mle-zinb) and by the
-# corresponding structure-learning scores; `allowed` is the vector of argument
-# names admitted by the method or score, so only relevant controls are checked.
+# check the amount of information pooling in the hierarchical Dirichlet.
+check.alpha0 = function(alpha0) {
+
+  # the default value is 1, regardless of how the network was learned.
+  if (is.null(alpha0))
+    return(1)
+
+  if (!is.positive(alpha0))
+    stop("the amount of information pooling must be a positive number.")
+  if (alpha0 < 1)
+    warning("very small amount of information pooling, the results may be affected by numeric problems.")
+
+  return(as.numeric(alpha0))
+
+}#CHECK.ALPHA0
+
+# check the controls of the EM estimator for zero-inflated count nodes.
 check.em.args = function(extra.args, allowed) {
 
   # the maximum number of EM iterations and the relative convergence tolerance.
@@ -177,9 +192,7 @@ check.em.args = function(extra.args, allowed) {
 
   }#THEN
 
-  # the EM M-step: re-fit each GLM to convergence ("full", the default and the
-  # paper-faithful choice) or take a single IRLS step per iteration ("one-step",
-  # a cheaper generalized-EM update).
+  # the EM M-stepping.
   if ("m.step" %in% allowed) {
 
     if (is.null(extra.args[["m.step"]]))

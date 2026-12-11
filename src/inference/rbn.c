@@ -23,6 +23,8 @@ static void rbn_zihp(ldist ld, tabular result, double *gen,
 static void rbn_zinb(ldist ld, tabular result, double *gen,
     fixed_node fixed);
 
+/* generate random observations from a fitted network, optionally fixing some
+ * nodes. */
 void c_rbn_master(fitted_bn fitted, tabular result, fixed_node *fixed,
     bool debugging) {
 
@@ -30,6 +32,7 @@ int i = 0, k = 0, cur = 0, *poset = NULL, nnodes = fitted.nnodes;
 int num = result.m.nobs;
 fitted_node_e cur_node_type = ENOFIT;
 ldist ld;
+fixed_node none = { 0 }, fn = { 0 };
 
   /* order the nodes according to their depth in the graph. */
   poset = Calloc1D(nnodes, sizeof(int));
@@ -56,10 +59,12 @@ ldist ld;
     cur = poset[i];
     ld = fitted.ldists[cur];
     cur_node_type = fitted.node_types[cur];
+    /* a NULL evidence array means unconditional generation for every node. */
+    fn = fixed ? fixed[cur] : none;
 
     if (debugging) {
 
-      if (fixed[cur].fixed)
+      if (fn.n > 0)
         Rprintf("* node %s is fixed%s.\n", fitted.labels[cur],
           (ld.nparents > 0) ? ", ignoring parents" : "");
       else if (ld.nparents == 0)
@@ -85,9 +90,9 @@ ldist ld;
         int *gen = result.dcol[result.map[cur]];
 
         if (ld.nparents == 0)
-          rbn_discrete_root(ld, gen, num, fixed[cur]);
+          rbn_discrete_root(ld, gen, num, fn);
         else
-          rbn_discrete_cond(ld, result, gen, fixed[cur], debugging);
+          rbn_discrete_cond(ld, result, gen, fn, debugging);
 
         break;
 
@@ -97,7 +102,7 @@ ldist ld;
 
         double *gen = result.ccol[result.map[cur]];
 
-        rbn_gaussian(ld, result, gen, fixed[cur]);
+        rbn_gaussian(ld, result, gen, fn);
 
         break;
 
@@ -107,7 +112,7 @@ ldist ld;
 
         double *gen = result.ccol[result.map[cur]];
 
-        rbn_mixedcg(ld, result, gen, fixed[cur]);
+        rbn_mixedcg(ld, result, gen, fn);
 
         break;
 
@@ -117,7 +122,7 @@ ldist ld;
 
         double *gen = result.ccol[result.map[cur]];
 
-        rbn_zihp(ld, result, gen, fixed[cur]);
+        rbn_zihp(ld, result, gen, fn);
 
         break;
 
@@ -127,7 +132,7 @@ ldist ld;
 
         double *gen = result.ccol[result.map[cur]];
 
-        rbn_zinb(ld, result, gen, fixed[cur]);
+        rbn_zinb(ld, result, gen, fn);
 
         break;
 
@@ -171,7 +176,7 @@ static void rbn_discrete_root(ldist ld, int *gen, int num, fixed_node fixed) {
 int np = ld.d.dims[0], *workplace = NULL;
 double *p = NULL;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_discrete_fixed(fixed, gen, num);
 
@@ -180,7 +185,7 @@ double *p = NULL;
 
     workplace = Calloc1D(np, sizeof(int));
 
-    /* duplicate the probability table to save the original copy from tampering. */
+    /* duplicate the probability table to keep the original around. */
     p = Calloc1D(np, sizeof(double));
     memcpy(p, ld.d.cpt, np * sizeof(double));
 
@@ -204,7 +209,7 @@ int *workplace = NULL, *config = NULL, **dcol = NULL, *nlvls = NULL;
 double *p = NULL;
 bool warn = FALSE;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_discrete_fixed(fixed, gen, num);
 
@@ -227,7 +232,7 @@ bool warn = FALSE;
 
     workplace = Calloc1D(np, sizeof(int));
 
-    /* duplicate the probability table to save the original copy from tampering. */
+    /* duplicate the probability table to keep the original around. */
     p = Calloc1D(np, sizeof(double));
     memcpy(p, ld.d.cpt, np * sizeof(double));
     /* perform the random sampling. */
@@ -244,7 +249,7 @@ bool warn = FALSE;
 
   /* warn when returning missing values. */
   if (warn && debugging)
-    Rprintf("  > some parents configurations have undefined conditional distributions, NAs will be generated.");
+    Rprintf("  ! some parent configurations have undefined conditional distributions, NAs will be generated.\n");
 
 }/*RBN_DISCRETE_COND*/
 
@@ -264,8 +269,8 @@ int i = 0;
 
     double offset = fixed.val[0], range = fixed.val[1] - fixed.val[0];
 
-    /* conditioning on an interval, picking a value at random
-     * from a uniform distribution. */
+    /* conditioning on an interval, picking a value at random from a uniform
+     * distribution. */
     for (i = 0; i < num; i++)
       gen[i] = offset + unif_rand() * range;
 
@@ -280,7 +285,7 @@ static void rbn_gaussian(ldist ld, tabular result, double *gen,
 int i = 0, j = 0, p = ld.g.ncoefs, num = result.m.nobs;
 double *beta = ld.g.coefs, sd = ld.g.sd, *Xj = NULL;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_numeric_fixed(fixed, gen, num);
 
@@ -313,7 +318,7 @@ int i = 0, j = 0, ndp = ld.cg.ndparents, ngp = ld.cg.ngparents;
 int num = result.m.nobs;
 double *beta = ld.cg.coefs, *sd = ld.cg.sd, *beta_offset = NULL;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_numeric_fixed(fixed, gen, num);
 
@@ -390,7 +395,7 @@ tabular data = empty_tabular(result.m.nobs, 0, ld.nparents);
 
 }/*RBN_PARENTS_TABULAR*/
 
-/* conditional and unconditional zero-inflated Poisson sampling. */
+/* conditional and unconditional zero-inflated hyper-Poisson sampling. */
 static void rbn_zihp(ldist ld, tabular result, double *gen,
     fixed_node fixed) {
 
@@ -398,7 +403,7 @@ int i = 0, num = result.m.nobs;
 double *zinf_coefs = ld.zihp.inflation, *inten_coefs = ld.zihp.intensity;
 double disp = ld.zihp.dispersion;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_numeric_fixed(fixed, gen, num);
 
@@ -438,7 +443,7 @@ int i = 0, num = result.m.nobs;
 double *zinf_coefs = ld.zinb.inflation, *succ_coefs = ld.zinb.prsucc;
 double fail_num = ld.zinb.failures;
 
-  if (fixed.fixed) {
+  if (fixed.n > 0) {
 
     rbn_numeric_fixed(fixed, gen, num);
 

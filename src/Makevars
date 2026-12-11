@@ -2,12 +2,12 @@ PKG_LIBS = $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS)
 # PKG_CFLAGS = -std=c23 -Wall -pedantic -march=native -flto=10 -Wabsolute-value -Wstrict-prototypes
 
 SOURCES = \
-  arcs/alist.c \
   arcs/arcs2amat.c \
-  arcs/bind.c \
-  arcs/filter.arcs.c \
-  arcs/hash.c \
-  arcs/is.row.equal.c \
+  arcs/rinterface/alist.c \
+  arcs/rinterface/arcs2amat.c \
+  arcs/rinterface/bind.c \
+  arcs/rinterface/filter.arcs.c \
+  arcs/rinterface/is.row.equal.c \
   core/allocations.c \
   core/contingency.tables.c \
   core/correlation.c \
@@ -53,15 +53,16 @@ SOURCES = \
   inference/loglikelihood/zero.inflated.c \
   inference/rbn.c \
   inference/rinterface/loglikelihood.c \
-  inference/rinterface/cpdist.c \
+  inference/rinterface/cpq.common.c \
+  inference/rinterface/logic.sampling.c \
   inference/rinterface/rbn.c \
   inference/rinterface/likelihood.weighting.c \
   learning/averaging/averaging.c \
   learning/averaging/bootstrap.c \
   learning/local/mi.matrix.c \
-  learning/rinterface/bn.recovery.c \
   learning/score/hc.cache.lookup.c \
   learning/score/score.delta.c \
+  learning/score/search.state.c \
   learning/score/tabu.c \
   math/conditional.least.squares.c \
   math/hypergeometric.c \
@@ -95,7 +96,6 @@ SOURCES = \
   preprocessing/discretize.c \
   preprocessing/enums.c \
   preprocessing/rinterface/discretize.c \
-  sanitization/cg.assumptions.c \
   sanitization/covariance.c \
   sanitization/data.c \
   scores/alpha.star.c \
@@ -120,6 +120,7 @@ SOURCES = \
   scores/zero.inflated.coefs.c \
   scores/zero.inflated.em.c \
   test.counter.c \
+  tests/debug.c \
   tests/conditional.gaussian/cg.mutual.information.c \
   tests/discrete/df.adjust.c \
   tests/discrete/discrete.tests.c \

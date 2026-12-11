@@ -6,7 +6,7 @@
 #include "../../minimal/strings.h"
 #include "../predict.h"
 
-/* predict new observations from a naive or tree-augmented naive bayes model. */
+/* predict new observations from a (tree-augmented) naive Bayes model. */
 SEXP naivepred(SEXP fitted, SEXP data, SEXP training, SEXP prior, SEXP prob,
     SEXP debug) {
 
@@ -16,7 +16,7 @@ double *pr = NULL, *pt = NULL;
 bool debugging = isTRUE(debug), include_prob = isTRUE(prob);
 SEXP result, data_nodes, fitted_nodes, probtab = R_NilValue, try, tr_levels;
 fitted_bn bn = fitted_network_from_SEXP(fitted);
-tabular dt = tabular_from_SEXP(data, 0, 0);
+tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
 
   /* cache the node labels. */
   PROTECT(data_nodes = getAttrib(data, R_NamesSymbol));
@@ -76,7 +76,7 @@ tabular dt = tabular_from_SEXP(data, 0, 0);
 
   }/*SWITCH*/
 
-  if (include_prob > 0) {
+  if (include_prob) {
 
     /* set the levels of the target variable as rownames. */
     setDimNames(probtab, tr_levels, R_NilValue);

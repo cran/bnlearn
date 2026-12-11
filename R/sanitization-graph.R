@@ -8,6 +8,9 @@ check.nodes = function(nodes, graph = NULL, min.nodes = 1, max.nodes = Inf) {
   # nodes must be a vector of character strings.
   if (!is.string.vector(nodes))
     stop("nodes must be a vector of character strings, the labels of the nodes.")
+  # empty-string labels cannot identify a node.
+  if (any(nzchar(nodes) == 0))
+    stop("node labels must not be blank.")
   # no duplicates allowed.
   if (any(duplicated(nodes)))
      stop("node labels must be unique.")
@@ -21,17 +24,17 @@ check.nodes = function(nodes, graph = NULL, min.nodes = 1, max.nodes = Inf) {
   if (!is.null(graph)) {
 
     if (is(graph, c("bn", "scm")))
-      invalid.nodes = nodes %!in% names(graph$nodes)
+      invalid.nodes = nodes %notin% names(graph$nodes)
     else if (is(graph, "bn.fit"))
-      invalid.nodes = nodes %!in% names(graph)
+      invalid.nodes = nodes %notin% names(graph)
     else if (is(graph, c("bn.fit.dnode", "bn.fit.onode", "bn.fit.gnode", "bn.fit.cgnode")))
-      invalid.nodes = nodes %!in% c(graph$node, graph$parents)
+      invalid.nodes = nodes %notin% c(graph$node, graph$parents)
     else if (is.character(graph))
-      invalid.nodes = nodes %!in% graph
+      invalid.nodes = nodes %notin% graph
 
     if (any(invalid.nodes))
-        stop("invalid node(s)",
-          paste0(" '", nodes[invalid.nodes], "'"), ".")
+        stop("invalid node(s) ",
+          sQuote(nodes[invalid.nodes]), ".")
 
   }#THEN
 
@@ -73,8 +76,8 @@ check.arcs = function(arcs, nodes) {
   }#ELSE
 
   # nodes must be valid node labels.
-  if (any(arcs %!in% nodes))
-    stop("node(s)", paste0(" '", unique(arcs[arcs %!in% nodes]), "'"),
+  if (any(arcs %notin% nodes))
+    stop("node(s) ", sQuote(unique(arcs[arcs %notin% nodes])),
          " not present in the graph.")
 
   # remove duplicate arcs.
@@ -84,8 +87,8 @@ check.arcs = function(arcs, nodes) {
   loop = (arcs[, "from"] == arcs[, "to"])
 
   if (any(loop))
-    stop("invalid arcs that are actually loops:\n",
-         paste("  ", arcs[loop, 1], "->", arcs[loop, 2], "\n"))
+    stop("arcs from a node to itself are not allowed: ",
+         arcs.to.string(arcs[loop, , drop = FALSE]), ".")
 
   return(arcs)
 
@@ -136,7 +139,7 @@ is.acyclic = function(arcs, nodes, return.nodes = FALSE, directed = FALSE,
   .Call(call_is_acyclic,
         arcs = arcs,
         nodes = nodes,
-        return_nodes = return.nodes,
+        return.nodes = return.nodes,
         directed = directed,
         debug = debug)
 
@@ -186,7 +189,7 @@ check.perturb.ops = function(ops) {
 
   if (missing(ops) || !is.string.vector(ops))
     stop("'ops' must be a vector of strings, one or more of 'set', 'drop', 'reverse'.")
-  if (any(ops %!in% c("set", "drop", "reverse")))
+  if (any(ops %notin% c("set", "drop", "reverse")))
     stop("'ops' must be a subset of c('set', 'drop', 'reverse').")
 
   # deduplicate op labels, to avoid biasing their sampling.

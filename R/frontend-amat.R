@@ -51,9 +51,10 @@ amat = function(x) {
 
   }#THEN
 
+  # drop the arcs in the whitelist and the blacklist that are contradicted.
+  x$learning = drop.contradicted.arcs(x$learning, x$arcs)
   # update the network structure.
-  x$nodes = cache.structure(names(x$nodes),
-              amat = as.integer(value), debug = debug)
+  x$nodes = cache.structure(names(x$nodes), arcs = x$arcs, debug = debug)
 
   return(x)
 
@@ -112,6 +113,8 @@ alst = function(x) {
 
   }#THEN
 
+  # drop the arcs in the whitelist and the blacklist that are contradicted.
+  x$learning = drop.contradicted.arcs(x$learning, x$arcs)
   # update the network structure.
   x$nodes = cache.structure(nodes, arcs = x$arcs, debug = debug)
 

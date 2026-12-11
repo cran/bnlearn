@@ -1,66 +1,4 @@
 
-# frontend for formulas that count various types of graphs.
-count.graphs = function(type = "all.dags", ..., debug = FALSE) {
-
-  # check whether gmp is loaded, and try to load if it is not.
-  check.and.load.package("gmp")
-  # check the label describing which graphs to count.
-  check.label(type, choices = available.enumerations, argname = "graph types",
-    see = "count.graphs")
-
-  check.logical(debug)
-
-  # extract the additional arguments.
-  extra.args = check.enumeration.args(type, extra = list(...))
-
-  if (type == "all-dags") {
-
-    # count all directed acyclic graphs with N nodes.
-    how.many = count.all.dags(all.N = extra.args[["nodes"]], debug = debug)
-
-  }#THEN
-  else if (type == "dags-disregarding-one-arc") {
-
-    # count the number of directed acyclic graphs that are identical but for
-    # the state of one possible arc between a set of labelled nodes.
-    how.many = count.disregarding.one.arc(all.N = extra.args[["nodes"]],
-                 debug = debug)
-
-  }#THEN
-  else if (type == "dags-given-ordering") {
-
-    # count the number of directed acyclic graphs that satisfy a given
-    # topological ordering.
-    how.many = count.by.topological.ordering(all.N = extra.args[["nodes"]],
-                 debug = debug)
-
-  }#THEN
-  else if (type == "dags-with-k-roots") {
-
-    # count the number of directed acyclic graphs that have k roots.
-    how.many = count.by.roots(all.N = extra.args[["nodes"]],
-                 k = extra.args[["k"]], debug = debug)
-
-  }#THEN
-  else if (type == "dags-with-r-arcs") {
-
-    # count the number of directed acyclic graphs that have r arcs.
-    how.many = count.by.arcs(all.N = extra.args[["nodes"]],
-                 r = extra.args[["r"]], debug = debug)
-
-  }#THEN
-  else if (type == "dags-in-equivalence-class") {
-
-    # count the number of directed acyclic graphs in the equivalence class.
-    how.many = count.by.equivalence.class(eqclass = extra.args[["eqclass"]],
-                 debug = debug)
-
-  }#THEN
-
-  return(how.many)
-
-}#COUNT.GRAPHS
-
 # count the number of directed acyclic graphs that have r arcs.
 count.by.arcs = function(all.N, r, debug = FALSE) {
 
@@ -71,7 +9,7 @@ count.by.arcs = function(all.N, r, debug = FALSE) {
 
   # nothing to do if the number of arcs is too large.
   if (r > max.arcs(N))
-    return(gmp::as.bigz(rep(0, N + 1)))
+    return(gmp::as.bigz(rep(0, length(all.N))))
 
   # allocate a list to hold all the intermediate results, the a[N - k][n]
   # counts of the lower order directed acyclic graphs with various numbers
@@ -94,7 +32,7 @@ count.by.arcs = function(all.N, r, debug = FALSE) {
       next
 
     # compute all the lower-order counts a[i][j].
-    for (j in seq(from = 1, to = min(r, max.arcs(i)))) {
+    for (j in seq_len(min(r, max.arcs(i)))) {
 
       if (debug)
         cat("  >", i, "nodes and", j, "arcs: ")
@@ -152,7 +90,7 @@ count.by.roots = function(all.N, k, debug = FALSE) {
 
   # nothing to do if the number of roots is too large.
   if (k > N)
-    return(gmp::as.bigz(rep(0, N + 1)))
+    return(gmp::as.bigz(rep(0, length(all.N))))
 
   # allocate a list to hold all the intermediate results, the a[N - k][n]
   # counts of the lower order directed acyclic graphs with various numbers
@@ -334,7 +272,7 @@ count.by.equivalence.class = function(eqclass, debug = FALSE) {
   undirected = which.undirected(eqclass$arcs, nodes)
 
   if (!any(undirected))
-    return(1)
+    return(gmp::as.bigz(1))
 
   # drop all directed arcs.
   ug = empty.graph.backend(nodes)

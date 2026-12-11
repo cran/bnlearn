@@ -47,7 +47,7 @@ custom.fit.backend = function(x, dist, discrete, ordinal, debug = FALSE) {
       dist[[node]] = check.dnode.rvalue.vs.parents(node, new = dist[[node]],
                        parents = fitted[node.parents])
       # store the new CPT in the bn.fit object.
-      fitted[[node]]$prob = normalize.cpt(dist[[node]])
+      fitted[[node]]$prob = dist[[node]]
       # set the correct class for method dispatch.
       class(fitted[[node]]) =
         ifelse(node %in% ordinal, "bn.fit.onode", "bn.fit.dnode")
@@ -93,8 +93,7 @@ custom.fit.backend = function(x, dist, discrete, ordinal, debug = FALSE) {
           list(coef = .coefficients(dist[[node]]),
                resid = .residuals(dist[[node]]),
                fitted = .fitted(dist[[node]]),
-               sd = cgsd(.residuals(dist[[node]]),
-                      p = length(.coefficients(dist[[node]]))))
+               sd = .sigma(dist[[node]]))
 
       }#THEN
 

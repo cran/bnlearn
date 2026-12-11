@@ -11,36 +11,27 @@
   }/*THEN*/ \
   } while (0)
 
-/* read the EM controls (maximum iterations, convergence tolerance, M-step type)
- * for the EM count scores from the extra arguments, falling back to the same
- * defaults as bn.fit() when an argument is absent. */
-static void get_em_controls(SEXP extra_args, int *em_max_iter, double *em_tol,
-    bool *one_step) {
-
-SEXP mi = getListElement(extra_args, "em.max.iter");
-SEXP tol = getListElement(extra_args, "em.tol");
-SEXP ms = getListElement(extra_args, "m.step");
-
-  *em_max_iter = isNull(mi) ? 100 : asInteger(mi);
-  *em_tol = isNull(tol) ? 1e-8 : asReal(tol);
-  *one_step = !isNull(ms) && (strcmp(CHAR(STRING_ELT(ms, 0)), "one-step") == 0);
-
-}/*GET_EM_CONTROLS*/
-
 /* R frontend: compute the score component for each target node. */
 SEXP per_node_score(SEXP network, SEXP data, SEXP score, SEXP targets,
     SEXP extra_args, SEXP debug) {
 
 SEXP result;
+sparse_amat sam = { 0 };
 
   /* allocate the return value. */
   PROTECT(result = allocVector(REALSXP, length(targets)));
-  /* compute the score componenets. */
-  c_per_node_score(network, data, score, targets, extra_args, isTRUE(debug),
-    REAL(result));
+
+  /* build the parents (transposed) adjacency matrix of the network. */
+  sam = sparse_amat_from_SEXP(network, TRUE);
+
+  /* compute the score components. */
+  c_per_node_score(sam, data, score, targets, extra_args,
+    isTRUE(debug), REAL(result));
+
   /* set labels on the computed score components. */
   setAttrib(result, R_NamesSymbol, targets);
 
+  FreeSparseAMAT(sam);
   UNPROTECT(1);
 
   return result;
@@ -48,12 +39,14 @@ SEXP result;
 }/*PER_NODE_SCORE*/
 
 /* C backend: compute the score component for each target node. */
-void c_per_node_score(SEXP network, SEXP data, SEXP score, SEXP targets,
+void c_per_node_score(sparse_amat sam, SEXP data, SEXP score, SEXP targets,
     SEXP extra_args, bool debugging, double *res) {
 
 int i = 0, ntargets = length(targets), nparents = 0;
 score_e s = score_to_enum(CHAR(STRING_ELT(score, 0)));
-double nparams = 0, k = 0, *gamma = NULL;
+double nparams = 0, k = 0, extra = 0, *gamma = NULL;
+tabular dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
+tabular newdt = { 0 };
 SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
   /* allocate dummy variable for the current node's label. */
@@ -67,7 +60,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_dnode(cur, network, data, NULL, NULL, debugging);
+        res[i] = loglik_dnode(cur, sam, dt, NULL, NULL, debugging);
 
       }/*FOR*/
       break;
@@ -78,7 +71,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_gnode(cur, network, data, NULL, NULL, debugging);
+        res[i] = loglik_gnode(cur, sam, dt, NULL, NULL, debugging);
 
       }/*FOR*/
       break;
@@ -89,7 +82,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_cgnode(cur, network, data, NULL, NULL, debugging);
+        res[i] = loglik_cgnode(cur, sam, dt, NULL, NULL, debugging);
 
       }/*FOR*/
       break;
@@ -104,7 +97,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_dnode(cur, network, data, &nparams, NULL, debugging);
+        res[i] = loglik_dnode(cur, sam, dt, &nparams, NULL, debugging);
         res[i] -= k * nparams;
 
         if (debugging)
@@ -123,12 +116,12 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_dnode(cur, network, data, &nparams, &nparents, debugging);
-        res[i] -= k * nparams +
-                    4 * (*gamma) * (nparents) * log((double)(length(data)));
+        res[i] = loglik_dnode(cur, sam, dt, &nparams, &nparents, debugging);
+        extra = 4 * (*gamma) * nparents * log((double)(length(data)));
+        res[i] -= k * nparams + extra;
 
         if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+          Rprintf("  > penalty is %lf x %.0lf + %lf = %lf.\n", k, nparams, extra, k * nparams + extra);
 
       }/*FOR*/
       break;
@@ -143,7 +136,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_gnode(cur, network, data, &nparams, NULL, debugging);
+        res[i] = loglik_gnode(cur, sam, dt, &nparams, NULL, debugging);
         res[i] -= k * nparams;
 
         if (debugging)
@@ -162,12 +155,12 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_gnode(cur, network, data, &nparams, &nparents, debugging);
-        res[i] -= k * nparams +
-                    4 * (*gamma) * (nparents) * log((double)(length(data)));
+        res[i] = loglik_gnode(cur, sam, dt, &nparams, &nparents, debugging);
+        extra = 4 * (*gamma) * nparents * log((double)(length(data)));
+        res[i] -= k * nparams + extra;
 
         if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+          Rprintf("  > penalty is %lf x %.0lf + %lf = %lf.\n", k, nparams, extra, k * nparams + extra);
 
       }/*FOR*/
       break;
@@ -182,7 +175,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_cgnode(cur, network, data, &nparams, NULL, debugging);
+        res[i] = loglik_cgnode(cur, sam, dt, &nparams, NULL, debugging);
         res[i] -= k * nparams;
 
         if (debugging)
@@ -201,12 +194,12 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = loglik_cgnode(cur, network, data, &nparams, &nparents, debugging);
-        res[i] -= k * nparams +
-                    4 * (*gamma) * (nparents) * log((double)(length(data)));
+        res[i] = loglik_cgnode(cur, sam, dt, &nparams, &nparents, debugging);
+        extra = 4 * (*gamma) * nparents * log((double)(length(data)));
+        res[i] -= k * nparams + extra;
 
         if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+          Rprintf("  > penalty is %lf x %.0lf + %lf = %lf.\n", k, nparams, extra, k * nparams + extra);
 
       }/*FOR*/
       break;
@@ -223,7 +216,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = dirichlet_node(cur, network, data, iss, FALSE, prior, beta,
+        res[i] = dirichlet_node(cur, sam, dt, iss, FALSE, prior, beta,
                    R_NilValue, (s == BDS), debugging);
 
       }/*FOR*/
@@ -238,7 +231,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = dirichlet_node(cur, network, data, iss, TRUE,
+        res[i] = dirichlet_node(cur, sam, dt, iss, TRUE,
                    R_NilValue, R_NilValue, R_NilValue, FALSE, debugging);
 
         UNPROTECT(1);
@@ -259,7 +252,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = wishart_node(cur, network, data, iss, nu, iss_w, prior,
+        res[i] = wishart_node(cur, sam, dt, iss, nu, iss_w, prior,
                    beta, debugging);
 
       }/*FOR*/
@@ -277,7 +270,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = dirichlet_node(cur, network, data, iss, FALSE, prior, beta,
+        res[i] = dirichlet_node(cur, sam, dt, iss, FALSE, prior, beta,
                    exp, FALSE, debugging);
 
       }/*FOR*/
@@ -287,44 +280,48 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
     case PRED_LOGLIK:
 
       newdata = getListElement(extra_args, "newdata");
+      newdt = tabular_from_SEXP(newdata, 0, 0, R_NilValue);
 
       for (i = 0; i < ntargets; i++) {
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = predictive_loglik_dnode(cur, network, data, newdata, &nparams,
-                   debugging);
+        res[i] = predictive_loglik_dnode(cur, sam, dt, newdt, debugging);
 
       }/*FOR*/
+      FreeTAB(newdt);
       break;
 
     /* Gaussian predictive log-likelihood. */
     case PRED_LOGLIK_G:
 
       newdata = getListElement(extra_args, "newdata");
+      newdt = tabular_from_SEXP(newdata, 0, 0, R_NilValue);
 
       for (i = 0; i < ntargets; i++) {
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = predictive_loglik_gnode(cur, network, data, newdata, &nparams,
-                   debugging);
+        res[i] = predictive_loglik_gnode(cur, sam, dt, newdt, debugging);
 
       }/*FOR*/
+      FreeTAB(newdt);
       break;
 
+    /* conditional Gaussian predictive log-likelihood. */
     case PRED_LOGLIK_CG:
 
       newdata = getListElement(extra_args, "newdata");
+      newdt = tabular_from_SEXP(newdata, 0, 0, R_NilValue);
 
       for (i = 0; i < ntargets; i++) {
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = predictive_loglik_cgnode(cur, network, data, newdata, &nparams,
-                   debugging);
+        res[i] = predictive_loglik_cgnode(cur, sam, dt, newdt, debugging);
 
       }/*FOR*/
+      FreeTAB(newdt);
       break;
 
     /* Factorized Normalized Maximum Likelihood. */
@@ -334,7 +331,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = fnml_node(cur, network, data, debugging);
+        res[i] = fnml_node(cur, sam, dt, debugging);
 
       }/*FOR*/
       break;
@@ -346,12 +343,9 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = qnml_node(cur, network, data, debugging);
+        res[i] = qnml_node(cur, sam, dt, debugging);
 
       }/*FOR*/
-
-      Free1D(regret_table);
-
       break;
 
     /* Discrete (penalized) node-average likelihood. */
@@ -367,10 +361,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = nal_dnode(cur, network, data, k, debugging);
-
-        if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+        res[i] = nal_dnode(cur, sam, dt, k, debugging);
 
       }/*FOR*/
 
@@ -389,16 +380,13 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = nal_gnode(cur, network, data, k, debugging);
-
-        if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+        res[i] = nal_gnode(cur, sam, dt, k, debugging);
 
       }/*FOR*/
 
       break;
 
-    /* Gaussian (penalized) node-average likelihood. */
+    /* conditional Gaussian (penalized) node-average likelihood. */
     case NAL_CG:
     case PNAL_CG:
 
@@ -411,31 +399,28 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = nal_cgnode(cur, network, data, k, debugging);
-
-        if (debugging)
-          Rprintf("  > penalty is %lf x %.0lf = %lf.\n", k, nparams, k * nparams);
+        res[i] = nal_cgnode(cur, sam, dt, k, debugging);
 
       }/*FOR*/
 
       break;
 
-    /* zero-inflated hyper-Poisson / negative binomial likelihood, estimated by
-     * EM with the GLM components fitted by IRLS. */
+    /* zero-inflated hyper-Poisson/negative binomial likelihood. */
     case LOGLIK_ZIHP:
     case LOGLIK_ZINB: {
 
-      int em_max_iter = 0;
-      double em_tol = 0;
-      bool one_step = FALSE;
+      int em_max_iter = asInteger(getListElement(extra_args, "em.max.iter"));
+      double em_tol = asReal(getListElement(extra_args, "em.tol"));
+      const char *stepping =
+        CHAR(STRING_ELT(getListElement(extra_args, "m.step"), 0));
+      bool one_step = (strcmp(stepping, "one-step") == 0);
       glm_family_e family = (s == LOGLIK_ZIHP) ? GLM_HYPERPOISSON : GLM_NEGBIN;
-      get_em_controls(extra_args, &em_max_iter, &em_tol, &one_step);
 
       for (i = 0; i < ntargets; i++) {
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = em_irls_node(cur, network, data, NULL, NULL, FALSE, 0,
+        res[i] = em_irls_node(cur, sam, dt, NULL, NULL, FALSE, 0,
                    debugging, em_max_iter, em_tol, one_step, family);
 
       }/*FOR*/
@@ -444,24 +429,26 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
     }/*CASE*/
 
-    /* zero-inflated hyper-Poisson / negative binomial penalised likelihood. */
+    /* zero-inflated hyper-Poisson/negative binomial penalized likelihood. */
     case AIC_ZIHP:
     case BIC_ZIHP:
     case AIC_ZINB:
     case BIC_ZINB: {
 
-      int em_max_iter = 0;
-      double em_tol = 0;
-      bool one_step = FALSE;
-      glm_family_e family = (s == AIC_ZIHP || s == BIC_ZIHP) ? GLM_HYPERPOISSON : GLM_NEGBIN;
-      get_em_controls(extra_args, &em_max_iter, &em_tol, &one_step);
+      int em_max_iter = asInteger(getListElement(extra_args, "em.max.iter"));
+      double em_tol = asReal(getListElement(extra_args, "em.tol"));
+      const char *stepping =
+        CHAR(STRING_ELT(getListElement(extra_args, "m.step"), 0));
+      bool one_step = (strcmp(stepping, "one-step") == 0);
+      glm_family_e family =
+        (s == AIC_ZIHP || s == BIC_ZIHP) ? GLM_HYPERPOISSON : GLM_NEGBIN;
       k = NUM(getListElement(extra_args, "k"));
 
       for (i = 0; i < ntargets; i++) {
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = em_irls_node(cur, network, data, NULL, &nparams, FALSE, 0,
+        res[i] = em_irls_node(cur, sam, dt, NULL, &nparams, FALSE, 0,
                    debugging, em_max_iter, em_tol, one_step, family);
         res[i] -= k * nparams;
 
@@ -474,18 +461,19 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
     }/*CASE*/
 
-    /* zero-inflated hyper-Poisson / negative binomial (node average) likelihood,
-     * penalised or not. */
+    /* zero-inflated (penalized) node-average likelihoods. */
     case NAL_ZIHP:
     case PNAL_ZIHP:
     case NAL_ZINB:
     case PNAL_ZINB: {
 
-      int em_max_iter = 0;
-      double em_tol = 0;
-      bool one_step = FALSE;
-      glm_family_e family = (s == NAL_ZIHP || s == PNAL_ZIHP) ? GLM_HYPERPOISSON : GLM_NEGBIN;
-      get_em_controls(extra_args, &em_max_iter, &em_tol, &one_step);
+      int em_max_iter = asInteger(getListElement(extra_args, "em.max.iter"));
+      double em_tol = asReal(getListElement(extra_args, "em.tol"));
+      const char *stepping =
+        CHAR(STRING_ELT(getListElement(extra_args, "m.step"), 0));
+      bool one_step = (strcmp(stepping, "one-step") == 0);
+      glm_family_e family =
+        (s == NAL_ZIHP || s == PNAL_ZIHP) ? GLM_HYPERPOISSON : GLM_NEGBIN;
 
       if (s == PNAL_ZIHP || s == PNAL_ZINB)
         k = NUM(getListElement(extra_args, "k"));
@@ -496,7 +484,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = em_irls_node(cur, network, data, NULL, &nparams, TRUE, k,
+        res[i] = em_irls_node(cur, sam, dt, NULL, &nparams, TRUE, k,
                    debugging, em_max_iter, em_tol, one_step, family);
 
         if (debugging)
@@ -518,7 +506,7 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
 
         SET_STRING_ELT(cur, 0, STRING_ELT(targets, i));
         DEBUG_BEFORE();
-        res[i] = custom_score_function(cur, network, data, custom_fn,
+        res[i] = custom_score_function(cur, sam, data, custom_fn,
                    custom_args, debugging);
 
       }/*FOR*/
@@ -528,6 +516,8 @@ SEXP cur, iss, prior, beta, exp, nu, iss_w, newdata, custom_fn, custom_args;
       error("unknown score function.");
 
   }/*SWITCH*/
+
+  FreeTAB(dt);
 
   UNPROTECT(1);
 

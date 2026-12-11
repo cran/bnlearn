@@ -1,94 +1,81 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
-#include "../math/linear.algebra.h"
+#include "graphs.h"
 
 /* identify the connected components in an undirected graph. */
-int ug_connected_components(int *amat, char **labels, int nnodes, int **buffer,
-    int *buflen, bool debugging) {
+int ug_connected_components(int *amat, const char **labels, int nnodes,
+    int **buffer, int *buflen, bool debugging) {
 
-int *elements = NULL, nelements = 0, ncomponents = 0;
-bool changed = TRUE, *visited = NULL;
+int *queue = NULL, *membership = NULL, nelements = 0, ncomponents = 0;
+int head = 0, tail = 0;
+bool *visited = NULL;
 
   /* status vector for the nodes. */
   visited = Calloc1D(nnodes, sizeof(bool));
-  /* depth of the nodes in the breadth-first search. */
-  elements = Calloc1D(nnodes, sizeof(int));
+  /* queue of the breadth-first search, and component of each node. */
+  queue = Calloc1D(nnodes, sizeof(int));
+  membership = Calloc1D(nnodes, sizeof(int));
 
   for (int i = 0; i < nnodes; i++) {
 
-    /* for each node we have not visited already... */
+    /* skip nodes in the components found so far. */
     if (visited[i])
       continue;
-    else if (debugging)
+
+    if (debugging)
       Rprintf("* checking node %s.\n", labels[i]);
 
-    /* ... mark it as visited. */
+    /* breadth-first search of the component of the node. */
+    head = tail = 0;
     visited[i] = TRUE;
+    queue[tail++] = i;
 
-    /* reset the connected component... */
-    memset(elements, '\0', nnodes * sizeof(int));
-    nelements = 1;
-    elements[i] = 1;
-    changed = FALSE;
+    while (head < tail) {
 
-    /* in a breadth-first search... */
-    for (int depth = 2; depth < nnodes; depth++) {
+      int u = queue[head++];
 
-      /* ... check the remaining nodes... */
-      for (int j = 0; j < nnodes; j++) {
+      membership[u] = ncomponents;
 
-        /* .. if we have visited them in the last iteration... */
-        if (elements[j] != depth - 1)
-          continue;
+      /* queue the neighbours that have not been visited yet. */
+      for (int v = 0; v < nnodes; v++) {
 
-        /* ... mark their neighbours. */
-        for (int k = 0; k < nnodes; k++) {
+        if ((amat[CMC(u, v, nnodes)] != 0) && !visited[v]) {
 
-          if ((amat[CMC(j, k, nnodes)] != 0) && (elements[k] == 0)) {
+          visited[v] = TRUE;
+          queue[tail++] = v;
 
-            elements[k] = depth;
-            visited[k] = TRUE;
-            changed = TRUE;
-            nelements++;
-
-          }/*THEN*/
-
-        }/*FOR*/
+        }/*THEN*/
 
       }/*FOR*/
 
-      /* if we found no new nodes, we are done with this component. */
-      if (changed)
-        changed = FALSE;
-      else
-        break;
-
-    }/*FOR*/
+    }/*WHILE*/
 
     /* save the elements of the connected component. */
+    nelements = tail;
     buffer[ncomponents] = Calloc1D(nelements, sizeof(int));
     buflen[ncomponents] = nelements;
-    for (int k = 0, l = 0; k < nnodes; k++)
-      if (elements[k] > 0)
+    for (int k = i, l = 0; k < nnodes; k++)
+      if (visited[k] && (membership[k] == ncomponents))
         buffer[ncomponents][l++] = k;
 
     if (debugging) {
 
       Rprintf("  @ connected component %d, %d nodes:\n",
-        ncomponents, nelements);
+        ncomponents + 1, nelements);
+      Rprintf("    > nodes:");
       for (int k = 0; k < buflen[ncomponents]; k++)
-        Rprintf("%s ", labels[buffer[ncomponents][k]]);
+        Rprintf(" %s", labels[buffer[ncomponents][k]]);
       Rprintf("\n");
 
     }/*THEN*/
 
-    /* move to the next component. */
     ncomponents++;
 
   }/*FOR*/
 
   Free1D(visited);
-  Free1D(elements);
+  Free1D(queue);
+  Free1D(membership);
 
   return ncomponents;
 

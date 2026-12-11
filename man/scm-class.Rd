@@ -3,6 +3,7 @@
 \alias{scm-class}
 \alias{as.scm}
 \alias{as.scm.bn}
+\alias{as.bn.scm}
 \title{The scm class structure}
 \description{
 
@@ -12,12 +13,25 @@
 \usage{
 as.scm(x, ...)
 \method{as.scm}{bn}(x, ...)
+\method{as.bn}{scm}(x, ...)
 }
 \arguments{
-  \item{x}{an object of class \code{bn}.}
-  \item{\dots}{additional arguments, currently ignored.}
+  \item{x}{an object of class \code{bn} containing a directed acyclic graph
+    (for \code{as.scm()}) or an object of class \code{scm} (for
+    \code{as.bn()}).}
+  \item{\dots}{extra arguments from the generic method (currently ignored).}
 }
 \details{
+
+  \code{as.scm()} creates one exogenous node for each node of \code{x}, which
+  becomes a factual node, and labels it by prefixing \code{u} to the label of
+  that node (\code{uA} for \code{A}). Counterfactual nodes, which are created
+  by \code{\link{twin}}, are labelled by appending a dot (\code{A.}).
+  \code{as.scm()} returns an error if these labels are already in use.
+
+  \code{as.bn()} returns the network over the factual nodes, discarding the
+  exogenous nodes. Twin networks are converted with all their nodes, into an
+  object of class \code{bn.twin}.
 
   An object of class \code{scm} is a list containing at least the following
   components:
@@ -33,8 +47,8 @@ as.scm(x, ...)
       \item \code{exogenous}: a vector of character strings, the labels of the
         exogenous nodes in the structural causal model.
       \item \code{counterfactual}: a vector of character strings, the labels of
-        the counterfactual nodes in the structural causal model. Unlike previous
-        elements, it can be empty.
+        the counterfactual nodes in the structural causal model. Unlike the
+        previous elements, it can be empty.
 
     }
 
@@ -86,6 +100,24 @@ as.scm(x, ...)
 
   }
 
+  Twin networks have class \code{scm.twin} as well as \code{scm}, and class
+  \code{scm.ctf} after a counterfactual has been applied to them.
+
 }
+\value{
+
+  \code{as.scm()} returns an object of class \code{scm}; \code{as.bn()}
+  returns an object of class \code{bn}.
+
+}
+\examples{
+dag = model2network("[A][B|A][C|A:B]")
+scm = as.scm(dag)
+scm
+scm$roles
+all.equal(as.bn(scm), dag)
+}
+\seealso{\code{\link{twin}}, \code{\link{counterfactual}},
+  \code{\link{bn-class}}.}
 \author{Marco Scutari}
 \keyword{classes}

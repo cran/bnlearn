@@ -2,11 +2,13 @@
 #include "../../core/allocations.h"
 #include "../../core/contingency.tables.h"
 #include "../../include/globals.h"
-#include "../../math/linear.algebra.h"
 #include "../parameters.h"
 
-static long double estimate_loglik_tau(double *kappa, double tau, double alpha0,
-    double s, int x_dim, int y_dim) {
+#define CMEL(matrix, i, j) matrix.el[CMC(i, j, matrix.nrows)]
+
+/* log-likelihood component of tau. */
+static long double estimate_loglik_tau(double *kappa, double tau,
+    double alpha0, double s, int x_dim, int y_dim) {
 
 long double loglik = 0;
 
@@ -21,6 +23,7 @@ long double loglik = 0;
 
 }/*ESTIMATE_LOGLIK_TAU*/
 
+/* log-likelihood component of kappa. */
 static double estimate_loglik_kappa(double *kappa, double *digamma_rowsums,
     double tau, double s, double alpha0, int x_dim, int y_dim) {
 
@@ -41,6 +44,7 @@ long double loglik = 0;
 
 }/*ESTIMATE_LOGLIK_KAPPA*/
 
+/* joint log-likelihood component of kappa and tau. */
 static long double estimate_loglik_kappa_and_tau(double *nu, double *kappa,
     double tau, double alpha0, double s, int x_dim, int y_dim) {
 
@@ -52,18 +56,17 @@ long double loglik_kappa_tau = 0;
     for (int j = 0; j < y_dim; j++)
       digamma_rowsums[i] += digamma(nu[CMC(i, j, x_dim)]);
 
-  /* the joint log-likelihood of kappa and tau computed as the sum of the
-   * individual log-likelihoods of kappa and tau, subtracting shared terms that
-   * appear in both. */
+  /* joint log-likelihood of kappa and tau, counting shared terms once. */
   loglik_kappa_tau =
-    estimate_loglik_kappa(kappa, digamma_rowsums, tau, s, alpha0, x_dim, y_dim) +
+    estimate_loglik_kappa(kappa, digamma_rowsums, tau, s, alpha0, x_dim,
+      y_dim) +
     estimate_loglik_tau(kappa, tau, alpha0, s, x_dim, y_dim);
 
   for (int i = 0; i < x_dim; i++)
     loglik_kappa_tau -=
       digamma(tau * kappa[i]) *
         (alpha0 - tau * kappa[i] - y_dim * (s * kappa[i] - 1)) +
-       lgammafn(tau * kappa[i]);
+      lgammafn(tau * kappa[i]);
 
   Free1D(digamma_rowsums);
 
@@ -87,9 +90,11 @@ long double loglik_nu = 0;
     for (int i = 0; i < counts.nrows; i++)
       loglik_nu +=
         lgammafn(nu[CMC(i, j, counts.nrows)]) -
-        (nu[CMC(i, j, counts.nrows)] - 1) * (digamma(nu[CMC(i, j, counts.nrows)]) - digamma(colsum)) -
+        (nu[CMC(i, j, counts.nrows)] - 1) *
+          (digamma(nu[CMC(i, j, counts.nrows)]) - digamma(colsum)) -
         digamma(nu[CMC(i, j, counts.nrows)]) +
-        CMEL(counts, i, j) * (digamma(nu[CMC(i, j, counts.nrows)]) - digamma(colsum)) +
+        CMEL(counts, i, j) *
+          (digamma(nu[CMC(i, j, counts.nrows)]) - digamma(colsum)) +
         s * kappa[i] * digamma(nu[CMC(i, j, counts.nrows)]);
 
     loglik_nu += - lgammafn(colsum) - (s - counts.nrows) * digamma(colsum);
@@ -100,8 +105,9 @@ long double loglik_nu = 0;
 
 }/*ESTIMATE_LOGLIK_NU*/
 
-static long double estimate_global_loglik(double *nu, double *kappa, double tau,
-    double alpha0, double s, cmcmap counts) {
+/* global log-likelihood of the variational approximation. */
+static long double estimate_global_loglik(double *nu, double *kappa,
+    double tau, double alpha0, double s, cmcmap counts) {
 
 double *digamma_rowsums = NULL;
 long double loglik = 0, loglik_kappa_and_tau = 0, loglik_nu = 0;
@@ -112,14 +118,14 @@ long double loglik = 0, loglik_kappa_and_tau = 0, loglik_nu = 0;
       digamma_rowsums[i] += digamma(nu[CMC(i, j, counts.nrows)]);
 
   loglik_kappa_and_tau =
-    estimate_loglik_kappa_and_tau(nu, kappa, tau, alpha0, s, counts.nrows, counts.ncols);
+    estimate_loglik_kappa_and_tau(nu, kappa, tau, alpha0, s, counts.nrows,
+      counts.ncols);
   loglik_nu =
     estimate_loglik_nu(nu, kappa, counts, s);
 
   /* the global likelihood is the sum of its components... */
   loglik = loglik_kappa_and_tau + loglik_nu +
-      /* ... plus terms that are not part of any component (disregarding
-       * lgammafn(s0))... */
+      /* ... plus the terms of no component (except lgammafn(s0))... */
       counts.ncols * lgammafn(s) - counts.nrows * lgammafn(alpha0);
 
   /* ... minus shared terms that are duplicated across components. */
@@ -128,10 +134,11 @@ long double loglik = 0, loglik_kappa_and_tau = 0, loglik_nu = 0;
 
   Free1D(digamma_rowsums);
 
-return loglik;
+  return loglik;
 
 }/*ESTIMATE_GLOBAL_LOGLIK*/
 
+/* Newton update of tau, Appendix B.3.1. */
 static void update_tau(double *kappa, int x_dim, int y_dim, double alpha0,
     double s, double *tau, hdstatus *err) {
 
@@ -140,15 +147,12 @@ double gradient = 1, hessian = 0;
 double tau_start = 100, tau_cur = 100;
 double log_tau = log(tau_start);
 
-  /* newton iterations: limit the maximum number of iterations to make sure not
-   * to be stuck in an infinite loop regardless of how ill-conditioned the data
-   * are. */
+  /* Newton iterations, capped in case the data are ill-conditioned. */
   for (newton_iter = 0; newton_iter < max_iter; newton_iter++) {
 
     gradient = hessian = 0;
 
-    /* the partial derivative of the log-likelihood with respect to tau, the
-     * first formula in Appendix B.3.1. */
+    /* first derivative with respect to tau, Appendix B.3.1. */
     for (int i = 0; i < x_dim; i++)
       gradient +=
         (trigamma(tau_cur * kappa[i]) * kappa[i] - trigamma(tau_cur)) *
@@ -156,11 +160,11 @@ double log_tau = log(tau_start);
 
     gradient += y_dim * s * (x_dim - 1) / tau_cur / tau_cur;
 
-    /* the partial second order derivative of the log-likelihood with respect to
-     * tau, the second formula in Appendix B.3.1. */
+    /* second derivative with respect to tau, Appendix B.3.1. */
     for (int i = 0; i < x_dim; i++)
       hessian +=
-        (kappa[i] * kappa[i] * tetragamma(tau_cur * kappa[i]) - tetragamma(tau_cur)) *
+        (kappa[i] * kappa[i] * tetragamma(tau_cur * kappa[i]) -
+           tetragamma(tau_cur)) *
         (alpha0 - (tau_cur * kappa[i]) - y_dim * (s * kappa[i] - 1)) -
         kappa[i] * kappa[i] * trigamma(tau_cur * kappa[i]);
 
@@ -171,9 +175,7 @@ double log_tau = log(tau_start);
     log_tau += - gradient / (hessian * tau_cur + gradient);
     tau_cur = exp(log_tau);
 
-    /* tau is the scale argument of the dirichlet distribution in the top layer
-     * of the variational model in Equation 12, so it must be strictly positive:
-     * restart newton's algorithm from further afar if it appears otherwise. */
+    /* tau must be positive (Equation 12): if not, restart further away. */
     if (tau_cur < MACHINE_TOL || ISNAN(tau_cur)) {
 
       tau_start = tau_start * 10;
@@ -184,8 +186,7 @@ double log_tau = log(tau_start);
 
     }/*THEN*/
 
-    /* stop iterating if the (first order) partial derivative converged to zero
-     * because that is where the maximum is. */
+    /* stop once the first derivative is zero, at the maximum. */
     if (fabs(gradient) < MACHINE_TOL)
       break;
 
@@ -200,14 +201,14 @@ double log_tau = log(tau_start);
 
 }/*UPDATE_TAU*/
 
+/* gradient and Hessian diagonal for kappa, Appendix B.3.2. */
 static void partial_derivatives_kappa(double *kappa, double *digamma_rowsums,
-    double tau, double s, double alpha0, int x_dim, int y_dim, double *gradient,
-    double *hessian) {
+    double tau, double s, double alpha0, int x_dim, int y_dim,
+    double *gradient, double *hessian) {
 
   for (int i = 0; i < x_dim; i++) {
 
-    /* the partial derivative of the log-likelihood with respect to kappa,
-     * which is the first equation in Appendix B.3.2. */
+    /* first derivative with respect to kappa, Appendix B.3.2. */
     gradient[i] =
       tau * trigamma(tau * kappa[i]) *
       (alpha0 - (tau * kappa[i]) - y_dim * (s * kappa[i] - 1)) -
@@ -215,11 +216,10 @@ static void partial_derivatives_kappa(double *kappa, double *digamma_rowsums,
         - log(kappa[i]) - 1) -
       y_dim / kappa[i] + s * digamma_rowsums[i];
 
-    /* the partial second derivative of the log-likelihood with respect to
-     * kappa, which is the second equation in Appendix B.3.2. */
+    /* second derivative with respect to kappa, Appendix B.3.2. */
     hessian[i] =
       (tau * tau) * tetragamma(tau * kappa[i]) *
-      (alpha0 - (tau * kappa[i]) - y_dim *(s * kappa[i] - 1)) -
+      (alpha0 - (tau * kappa[i]) - y_dim * (s * kappa[i] - 1)) -
       tau * trigamma(tau * kappa[i]) * (tau + 2 * s * y_dim) -
       s * s * y_dim * trigamma(s * kappa[i]) +
       s * y_dim / kappa[i] + y_dim / (kappa[i] * kappa[i]);
@@ -228,6 +228,7 @@ static void partial_derivatives_kappa(double *kappa, double *digamma_rowsums,
 
 }/*PARTIAL_DERIVATIVES_KAPPA*/
 
+/* constrained Newton update of kappa, Appendix B.3.2. */
 static void update_kappa(double *nu, double tau, int x_dim, int y_dim,
     double alpha0, double s, double *kappa, hdstatus *err) {
 
@@ -236,7 +237,7 @@ double loglik_kappa = 0, loglik_kappa_old = 0;
 double *digamma_rowsums = NULL, *gradient = NULL, *hessian = NULL;
 double *new_kappa = NULL, *delta_kappa = NULL;
 double sqr_newton_decrement = 10 * MACHINE_TOL, step_size = 1;
-double invhsum = 0, goverhsum =  0;
+double invhsum = 0, goverhsum = 0;
 double expected_increase = 0, limit = 0;
 
   digamma_rowsums = (double *) Calloc1D(x_dim, sizeof(double));
@@ -252,11 +253,10 @@ double expected_increase = 0, limit = 0;
   delta_kappa = (double *) Calloc1D(x_dim, sizeof(double));
   new_kappa = (double *) Calloc1D(x_dim, sizeof(double));
 
-  loglik_kappa =
-    estimate_loglik_kappa(kappa, digamma_rowsums, tau, s, alpha0, x_dim, y_dim);
+  loglik_kappa = estimate_loglik_kappa(kappa, digamma_rowsums, tau, s, alpha0,
+                   x_dim, y_dim);
 
-  /* constrained newton method: g[] are the gradients, h[] are the diagonal
-   * elements of the hessian from Appendix B.3.2. */
+  /* constrained Newton method: gradients g[], Hessian diagonal h[] (B.3.2). */
   for (newton_iter = 0; newton_iter < max_iter; newton_iter++) {
 
     /* reset the accumulators used to compute the newton step. */
@@ -296,8 +296,9 @@ double expected_increase = 0, limit = 0;
      * original estimates. */
     memcpy(new_kappa, kappa, x_dim * sizeof(double));
 
-    while (loglik_kappa < loglik_kappa_old + 0.4 * step_size * expected_increase &&
-            step_size > MACHINE_TOL) {
+    while ((loglik_kappa <
+              loglik_kappa_old + 0.4 * step_size * expected_increase) &&
+           (step_size > MACHINE_TOL)) {
 
       for (int i = 0; i < x_dim; i++)
         new_kappa[i] = kappa[i] + step_size * delta_kappa[i];
@@ -316,8 +317,7 @@ double expected_increase = 0, limit = 0;
     /* the objective function did not change by an appreciable amount. */
     if (sqr_newton_decrement < 2 * MACHINE_TOL)
       break;
-    /* the step size is so small that the estimates cannot change by any
-       appreciable amount. */
+    /* the step is too small to change the estimates. */
     if (step_size < MACHINE_TOL)
       break;
 
@@ -327,8 +327,7 @@ double expected_increase = 0, limit = 0;
   if (newton_iter == max_iter)
     (*err).kappa_convergence_fail = TRUE;
 
-  /* the kappa are Dirichlet paramaters, and therefore must be bounded away from
-   * zero to meet regularity conditions. */
+  /* kappa are Dirichlet parameters, bounded away from zero. */
   for (int i = 0; i < x_dim; i++)
     kappa[i] = kappa[i] < MACHINE_TOL ? MACHINE_TOL : kappa[i];
 
@@ -340,19 +339,19 @@ double expected_increase = 0, limit = 0;
 
 }/*UPDATE_KAPPA*/
 
+/* alternate the updates of kappa and tau until they converge. */
 static void update_kappa_and_tau(double *nu, double *kappa, int x_dim,
     int y_dim, double alpha0, double s, double *tau, hdstatus *err,
     bool debugging) {
 
 int newton_iter = 0, max_iter = 200;
-long double loglik_kappa_tau = 0, loglik_kappa_tau_old = 0, relative_difference = 1;
+long double loglik_kappa_tau = 0, loglik_kappa_tau_old = 0;
+long double relative_difference = 1;
 
-  /* tau is resetted to zero very time, instead of being iteratively updated. */
+  /* tau is re-estimated from scratch at every iteration. */
   *tau = 0;
 
-  /* newton iterations: limit the maximum number of iterations to make sure not
-   * to be stuck in an infinite loop regardless of how ill-conditioned the data
-   * are. */
+  /* Newton iterations, capped in case the data are ill-conditioned. */
   for (newton_iter = 0; newton_iter < max_iter; newton_iter++) {
 
     if (debugging)
@@ -361,11 +360,10 @@ long double loglik_kappa_tau = 0, loglik_kappa_tau_old = 0, relative_difference 
     /* reset the log-likelihood component for tau and kappa. */
     loglik_kappa_tau = 0;
 
-    /* estimate tau and compute the corresponding log-likelihood component. */
+    /* estimate tau... */
     update_tau(kappa, x_dim, y_dim, alpha0, s, tau, err);
-    estimate_loglik_tau(kappa, *tau, alpha0, s, x_dim, y_dim);
 
-    /* estimate kappa and compute the corresponding log-likelihood component. */
+    /* ... and kappa, then compute their log-likelihood component. */
     update_kappa(nu, *tau, x_dim, y_dim, alpha0, s, kappa, err);
 
     loglik_kappa_tau =
@@ -378,8 +376,7 @@ long double loglik_kappa_tau = 0, loglik_kappa_tau_old = 0, relative_difference 
                             fabsl(loglik_kappa_tau_old);
     loglik_kappa_tau_old = loglik_kappa_tau;
 
-    /* the log-likelihood is not increasing any longer, which suggests it
-     * reached its peak. */
+    /* the log-likelihood stopped increasing, at its peak. */
     if (fabsl(relative_difference) < MACHINE_TOL)
       break;
 
@@ -391,20 +388,21 @@ long double loglik_kappa_tau = 0, loglik_kappa_tau_old = 0, relative_difference 
 
 }/*UPDATE_KAPPA_AND_TAU*/
 
+/* update nu from kappa and the counts. */
 static void update_nu(cmcmap counts, double *kappa, double s, double *nu,
     bool debugging) {
 
   if (debugging)
     Rprintf("    > updating nu.\n");
 
-  /* compute the updated nu from the updated kappa, the imaginary sample size
-   * and the data. */
+  /* update nu from kappa, the imaginary sample size and the data. */
   for (int i = 0; i < counts.nrows; i++)
     for (int j = 0; j < counts.ncols; j++)
       nu[CMC(i, j, counts.nrows)] = s * kappa[i] + CMEL(counts, i, j);
 
 }/*UPDATE_NU*/
 
+/* variational EM estimates of the hierarchical Dirichlet parameters. */
 hdstatus c_hierarchical_dirichlet_parameters(cmcmap counts, double alpha0,
     double s, bool debugging, double *nu) {
 
@@ -414,7 +412,7 @@ double *kappa = NULL;
 long double relative_difference = 0, loglik_old = 0, loglik_cur = 0;
 hdstatus err = { 0 };
 
-  /* allocate and initialise the parameters of the variational estimator. */
+  /* allocate and initialize the parameters of the variational estimator. */
   for (int i = 0; i < counts.nrows * counts.ncols; i++)
     nu[i] = 1.0 / counts.nrows;
 
@@ -422,21 +420,17 @@ hdstatus err = { 0 };
   for (int i = 0; i < counts.nrows; i++)
     kappa[i] = 1.0 / counts.nrows;
 
-  /* expectation-maximization iterations: limit the maximum number of iterations
-   * to make sure not to be stuck in an infinite loop regardless of how
-   * ill-conditioned the data are. */
+  /* EM iterations, capped in case the data are ill-conditioned. */
   for (em_iter = 0; em_iter < max_iter; em_iter++) {
 
     if (debugging)
       Rprintf("  > iteration %d.\n", em_iter + 1);
 
-    /* within each iteration, first update kappa and tau and compute the
-     * associated log-likelihood component... */
-    update_kappa_and_tau(nu, kappa, counts.nrows, counts.ncols, alpha0, s, &tau,
-      &err, debugging);
+    /* update kappa and tau and their log-likelihood component... */
+    update_kappa_and_tau(nu, kappa, counts.nrows, counts.ncols, alpha0, s,
+      &tau, &err, debugging);
 
-    /* ... update nu and the associated log-likelihood component, using the
-     * updated values of kappa... */
+    /* ... then nu and its log-likelihood component, given kappa... */
     update_nu(counts, kappa, s, nu, debugging);
 
     /* ... then add up the pieces of the log-likelihood. */
@@ -445,14 +439,12 @@ hdstatus err = { 0 };
     if (debugging)
       Rprintf("  > the log-likelihood is now %lf.\n", (double)loglik_cur);
 
-    /* check for convergence using the relative difference between the
-     * log-likelihood in the current and previous iteration. */
+    /* check the relative change in the log-likelihood for convergence. */
     loglik_old = (loglik_old == 0.0) ? 1e-10 : loglik_old;
     relative_difference = (loglik_cur - loglik_old) / fabsl(loglik_old);
     loglik_old = loglik_cur;
 
-    /* the log-likelihood is not increasing any longer, which suggests it
-     * reached its peak. */
+    /* the log-likelihood stopped increasing, at its peak. */
     if (fabsl(relative_difference) < MACHINE_TOL)
       break;
 

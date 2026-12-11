@@ -26,7 +26,7 @@ random.graph = function(nodes, num = 1, method = "ordered", ..., debug = FALSE) 
   check.nodes(nodes)
   # check the number of graph to generate.
   if (!is.positive.integer(num))
-    stop(" the number of graphs to generate must be a positive integer number.")
+    stop("the number of graphs to generate must be a positive integer number.")
 
   check.logical(debug)
 
@@ -46,7 +46,7 @@ empty.graph = function(nodes, num = 1) {
   check.nodes(nodes)
   # check the number of graph to generate.
   if (!is.positive.integer(num))
-    stop(" the number of graphs to generate must be a positive integer number.")
+    stop("the number of graphs to generate must be a positive integer number.")
 
   empty.graph.backend(nodes = nodes, num = num)
 
@@ -59,7 +59,7 @@ complete.graph = function(nodes, num = 1) {
   check.nodes(nodes)
   # check the number of graph to generate.
   if (!is.positive.integer(num))
-    stop(" the number of graphs to generate must be a positive integer number.")
+    stop("the number of graphs to generate must be a positive integer number.")
 
   # create an empty graph...
   dag = empty.graph.backend(nodes = nodes, num = 1)
@@ -111,22 +111,24 @@ cpdist = function(fitted, nodes, evidence, cluster, method = "ls", ...,
     if (missing(evidence))
       stop("the expression describing the evidence is missing.")
 
-    # deparse evidence expression before passing it to the backend and beyond.
+    # deparse evidence before passing it to the backend.
     evidence = substitute(evidence)
-    # recheck event and evidence expression after deparsing.
+    # recheck event and evidence after deparsing.
     if (!(is.language(evidence) || identical(evidence, TRUE)))
       stop("evidence must be an unevaluated expression or TRUE.")
 
   }#THEN
   else if (method == "lw") {
 
-    evidence = check.evidence(evidence, fitted)
+    evidence = check.evidence(check.evidence.evaluation(evidence), fitted)
 
   }#THEN
 
-  # pass the nodes we are querying as the event of interest.
+  # pass the nodes we are querying as the event of interest, and evaluate the
+  # evidence in the environment cpdist() was called from.
   conditional.distribution(fitted = fitted, nodes = nodes, evidence = evidence,
-    method = method, extra = extra.args, cluster = cluster, debug = debug)
+    method = method, extra = extra.args, cluster = cluster,
+    eval.env = parent.frame(), debug = debug)
 
 }#CPDIST
 

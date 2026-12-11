@@ -13,7 +13,7 @@ SEXP labels, node_data, children, result;
   PROTECT(labels = getAttrib(bn, R_NamesSymbol));
 
   /* first pass: count the number of arcs. */
-  for (i = 0; i <  length(bn); i++) {
+  for (i = 0; i < length(bn); i++) {
 
     /* get the node's data. */
     node_data = VECTOR_ELT(bn, i);
@@ -28,7 +28,7 @@ SEXP labels, node_data, children, result;
   setDimNames(result, R_NilValue, mkStringVec(2, "from", "to"));
 
   /* second pass: initialize the return value. */
-  for (i = 0; i <  length(bn); i++) {
+  for (i = 0; i < length(bn); i++) {
 
     /* get the node's data. */
     node_data = VECTOR_ELT(bn, i);
@@ -53,25 +53,25 @@ SEXP labels, node_data, children, result;
 
 }/*FIT2ARCS*/
 
+/* mark the unmarked nodes in a field of the current node, counting them. */
 #define MATCH_NODES(which, value) \
   do { \
-  temp = getListElement(node_data, which); \
-  PROTECT(try = match(labels, temp, 0)); \
-  matched = INTEGER(try); \
-  for (i = 0; i < length(try); i++) { \
-    if (status[matched[i] - 1] == 0) { \
-      status[matched[i] - 1] = value; \
-      counter++; \
-     }/*THEN*/ \
-  }/*FOR*/ \
-  UNPROTECT(1); \
+    temp = getListElement(node_data, which); \
+    PROTECT(try = match(labels, temp, 0)); \
+    matched = INTEGER(try); \
+    for (i = 0; i < length(try); i++) { \
+      if (status[matched[i] - 1] == 0) { \
+        status[matched[i] - 1] = value; \
+        counter++; \
+      }/*THEN*/ \
+    }/*FOR*/ \
+    UNPROTECT(1); \
   } while (0)
 
-#define BLANKET		 1
-#define NEIGHBOUR	 2
-#define PARENT		 3
-#define CHILD		 4
-#define TARGET		 5
+#define BLANKET   1
+#define PARENT    3
+#define CHILD     4
+#define TARGET    5
 
 /* get the Markov blanket of a node from a fitted model. */
 SEXP fitted_mb(SEXP bn, SEXP target) {

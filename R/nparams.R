@@ -4,7 +4,7 @@ nparams.backend = function(dag, data, estimator, debug = FALSE) {
 
   .Call(call_nparams_structure,
         graph = dag,
-        data = data[, names(dag$nodes), drop = TRUE],
+        data = data[, names(dag$nodes), drop = FALSE],
         estimator = estimator,
         debug = debug)
 

@@ -1,8 +1,8 @@
 #include "../include/rcore.h"
-#include "../math/linear.algebra.h"
 #include "allocations.h"
 #include "covariance.matrix.h"
 
+/* allocate a covariance matrix, optionally with its SVD decomposition. */
 covariance new_covariance(int dim, bool decomp) {
 
 covariance cov = { 0 };
@@ -22,6 +22,7 @@ covariance cov = { 0 };
 
 }/*NEW_COVARIANCE*/
 
+/* print a covariance matrix. */
 void print_covariance(covariance cov) {
 
   for (int i = 0; i < cov.dim; i++) {
@@ -29,18 +30,20 @@ void print_covariance(covariance cov) {
     for (int j = 0; j < cov.dim; j++)
       Rprintf("%lf ", cov.mat[CMC(i, j, cov.dim)]);
 
-   Rprintf("\n");
+    Rprintf("\n");
 
   }/*FOR*/
 
 }/*PRINT_COVARIANCE*/
 
+/* copy a covariance matrix, but not its SVD decomposition. */
 void copy_covariance(covariance *src, covariance *copy) {
 
   memcpy((*copy).mat, (*src).mat, (*copy).dim * (*copy).dim * sizeof(double));
 
 }/*COPY_COVARIANCE*/
 
+/* drop the row and the column of a variable from a covariance matrix. */
 void covariance_drop_variable(covariance *full, covariance *sub, int to_drop) {
 
   for (int j = 0, k = 0; j < (*full).dim; j++)
@@ -52,6 +55,7 @@ void covariance_drop_variable(covariance *full, covariance *sub, int to_drop) {
 
 }/*COVARIANCE_DROP_VARIABLE*/
 
+/* free a covariance matrix. */
 void FreeCOV(covariance cov) {
 
   Free1D(cov.mat);
@@ -68,13 +72,12 @@ void c_covmat(double **data, double *mean, int nrow, int ncol,
 int i = 0, j = 0, k = 0;
 long double temp = 0;
 
-  /* special case: with zero and one observations, the covariance
-   * matrix is all zeroes. */
+  /* with zero or one observations, the covariance matrix is all zeroes. */
   if (nrow <= 1) {
 
     memset(cov.mat, '\0', ncol * ncol * sizeof(double));
 
-    return ;
+    return;
 
   }/*THEN*/
 
@@ -104,8 +107,7 @@ void c_covmat_with_missing(double **data, int nrow, int ncol,
 int i = 0, j = 0, k = 0, nc = 0;
 long double temp = 0;
 
-  /* clear the overall missingness indicators, since this function is always
-   * called in loops with allocated-once scratch spaces. */
+  /* clear the missingness indicators, which are reused across calls. */
   memset(missing_all, '\0', nrow * sizeof(bool));
 
   /* count the number of complete observations. */
@@ -140,9 +142,17 @@ long double temp = 0;
 
   *ncomplete = nc;
 
-  /* if there are no complete data points, return a zero matrix. */
-  if (nc == 0)
+  /* if there are no complete data points, the means are missing and the
+   * covariance matrix is all zeroes. */
+  if (nc == 0) {
+
+    for (j = 0; j < ncol; j++)
+      mean[j] = NA_REAL;
+    memset(mat, '\0', ncol * ncol * sizeof(double));
+
     return;
+
+  }/*THEN*/
 
   /* compute the means. */
   for (j = 0; j < ncol; j++) {
@@ -160,9 +170,19 @@ long double temp = 0;
 
   }/*FOR*/
 
+  /* with one complete data point, the covariance matrix is all zeroes. */
+  if (nc == 1) {
+
+    memset(mat, '\0', ncol * ncol * sizeof(double));
+
+    return;
+
+  }/*THEN*/
+
   /* compute the covariance from complete observations. */
   for (i = 0; i < ncol; i++) {
-    for (j = 0; j < ncol; j++) {
+
+    for (j = i; j < ncol; j++) {
 
       for (k = 0, temp = 0; k < nrow; k++) {
 
@@ -190,13 +210,13 @@ void c_update_covmat(double **data, double *mean, int update, int nrow,
 int j = 0, k = 0;
 long double temp = 0;
 
-  /* special case: with zero and one observations, set the row/column to zero. */
+  /* with zero or one observations, set the row and the column to zero. */
   if (nrow <= 1) {
 
     for (j = 0; j < ncol; j++)
       mat[CMC(j, update, ncol)] = mat[CMC(update, j, ncol)] = 0;
 
-    return ;
+    return;
 
   }/*THEN*/
 

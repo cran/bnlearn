@@ -11,7 +11,7 @@ check.mi.estimator = function(estimator, data) {
       labels = mi.estimator.labels, argname = "mutual information estimator")
 
     # check if it's the right estimator for the data (discrete, continuous).
-    if ((type %!in% discrete.data.types) &&
+    if ((type %notin% discrete.data.types) &&
         (estimator %in% available.discrete.mi))
       stop("estimator '", estimator, "' may only be used with discrete data.")
     if ((type != "continuous") && (estimator %in% available.continuous.mi))

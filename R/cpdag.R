@@ -23,13 +23,13 @@ cpdag.backend = function(x, moral = FALSE, fix = FALSE, wlbl = TRUE,
   # update the arcs of the network.
   x$arcs = amat2arcs(amat, nodes)
   # update the network structure.
-  x$nodes = cache.structure(nodes, amat = amat)
+  x$nodes = cache.structure(nodes, arcs = x$arcs)
 
   return(x)
 
 }#CPDAG.BACKEND
 
-# backend to get a DAG out of a CPDAG (still in the same equivalence class).
+# backend to get a DAG out of a CPDAG.
 cpdag.extension = function(x, debug = FALSE) {
 
   nodes = names(x$nodes)
@@ -93,25 +93,12 @@ cextend.all.backend = function(x, debug = FALSE) {
 
 }#CEXTEND.ALL.BACKEND
 
-# produce all consistent extensions of a PDAG or MPDAG, following the bucket
-# generalisation of the MCS enumeration algorithm in Wienobst, Luttermann,
-# Bannach and Liskiewicz (2023), "Efficient Enumeration of Markov Equivalent
-# DAGs" (AAAI 37:12313-12320), Section 4 and Algorithm 7. This backend is
-# deliberately kept separate from cextend.all.backend(), which handles the
-# simpler CPDAG case where the directed arcs are all compelled.
-#
-# work in progress: steps C2 (maximal orientation) and C3 (bucket extraction)
-# are implemented below; the S+-restricted AMO enumeration (C4) and the
-# re-attachment of the between-bucket arcs (C5) are not done yet.
+# produce all consistent extensions of a PDAG or MPDAG.
 cextend.all.pdag.backend = function(x, debug = FALSE) {
 
   nodes = names(x$nodes)
 
-  # C6: reject non-extendable inputs up front. A PDAG has a consistent extension
-  # if and only if a Dor-Tarsi orientation directs it completely; equivalently
-  # (Wienobst et al. 2023, Fact 3) if and only if every bucket skeleton is
-  # chordal. Testing it here, before the maximal orientation, also rules out
-  # PDAGs whose Meek closure would otherwise force a directed cycle.
+  # reject non-extendable inputs immediately (C6).
   if (!is.completely.directed(cpdag.extension(x))) {
 
     if (debug)
@@ -121,10 +108,10 @@ cextend.all.pdag.backend = function(x, debug = FALSE) {
 
   }#THEN
 
-  # C2: maximally orient the PDAG into its MPDAG with Meek's rules, preserving
-  # the directed arcs given as background knowledge (Algorithm 7, line 4).
-  amat = arcs2amat(x$arcs, nodes)
-  amat = meek.rules.closure(amat, nodes, debug = debug)
+  # the whitelist and blacklist are already encoded in the directed arcs, so
+  # just close the PDAG under Meek's rules keeping them all fixed (C2).
+  mpdag = cpdag.backend(x, fix = TRUE, wlbl = FALSE)
+  amat = arcs2amat(mpdag$arcs, nodes)
 
   if (debug) {
 
@@ -133,20 +120,16 @@ cextend.all.pdag.backend = function(x, debug = FALSE) {
 
   }#THEN
 
-  # C3: split the MPDAG into buckets and classify the directed arcs into those
-  # that live inside a bucket and those that connect two different buckets
-  # (Definition 1; Algorithm 7, lines 6-7).
+  # split the maximal PDAG into buckets and classify the directed arcs (C3).
   buckets = pdag.buckets(amat, nodes, debug = debug)
 
-  # C4: enumerate the AMOs of the buckets with the S+ restriction, so that every
-  # ordering conforms to the within-bucket directed arcs (Algorithm 6).
+  # enumerate the AMOs of the buckets with the S+ restriction (C4).
   amos = pdag.buckets.amos(buckets, nodes, debug = debug)
 
   if (debug)
     cat("* enumerated", length(amos), "bucket AMO(s).\n")
 
-  # C5: re-attach the between-bucket directed arcs to every AMO and wrap each
-  # extension into a bn object (Algorithm 7, line 7).
+  # re-attach the between-bucket directed arcs (C5).
   extensions = lapply(amos, function(amo) {
 
     dag = empty.graph.backend(nodes)
@@ -160,8 +143,6 @@ cextend.all.pdag.backend = function(x, debug = FALSE) {
   if (debug)
     cat("* produced", length(extensions), "consistent extension(s).\n")
 
-  # a single (fully-directed) extension is returned as a bn object, several as a
-  # list, matching the behaviour of cextend.all.backend().
   if (length(extensions) == 1)
     return(extensions[[1]])
   else
@@ -169,134 +150,8 @@ cextend.all.pdag.backend = function(x, debug = FALSE) {
 
 }#CEXTEND.ALL.PDAG.BACKEND
 
-# maximally orient a PDAG into its MPDAG by applying Meek's four rules until no
-# more edges can be oriented, keeping the directed arcs that are already present
-# (Wienobst et al. 2023, Algorithm 7, line 4; Meek, 1995). The adjacency matrix
-# is coded as amat[i, j] == 1 for an arc i -> j, so an undirected edge i - j is
-# amat[i, j] == amat[j, i] == 1 and a directed arc i -> j is amat[i, j] == 1 with
-# amat[j, i] == 0. Orienting i -> j means clearing the reverse entry amat[j, i].
-meek.rules.closure = function(amat, nodes, debug = FALSE) {
-
-  n = length(nodes)
-
-  directed = function(i, j) (amat[i, j] == 1L) && (amat[j, i] == 0L)
-  undirected = function(i, j) (amat[i, j] == 1L) && (amat[j, i] == 1L)
-  adjacent = function(i, j) (amat[i, j] == 1L) || (amat[j, i] == 1L)
-
-  repeat {
-
-    changed = FALSE
-
-    # Meek rule 1: a -> b - c with a and c non-adjacent implies b -> c.
-    for (b in seq_len(n))
-      for (cc in seq_len(n)) {
-
-        if (!undirected(b, cc))
-          next
-
-        for (a in seq_len(n))
-          if (directed(a, b) && (a != cc) && !adjacent(a, cc)) {
-
-            amat[cc, b] = 0L
-            changed = TRUE
-            break
-
-          }#THEN
-
-      }#FOR
-
-    # Meek rule 2: a -> b -> c with a - c implies a -> c.
-    for (a in seq_len(n))
-      for (cc in seq_len(n)) {
-
-        if (!undirected(a, cc))
-          next
-
-        for (b in seq_len(n))
-          if (directed(a, b) && directed(b, cc)) {
-
-            amat[cc, a] = 0L
-            changed = TRUE
-            break
-
-          }#THEN
-
-      }#FOR
-
-    # Meek rule 3: a - b, a - c, a - d with b -> c and d -> c, and b, d
-    # non-adjacent, imply a -> c.
-    for (a in seq_len(n))
-      for (cc in seq_len(n)) {
-
-        if (!undirected(a, cc))
-          next
-
-        neigh = which(sapply(seq_len(n), function(b)
-                  (b != a) && (b != cc) && undirected(a, b) && directed(b, cc)))
-
-        oriented = FALSE
-        for (b in neigh) {
-          for (d in neigh)
-            if ((d != b) && !adjacent(b, d)) {
-
-              amat[cc, a] = 0L
-              changed = oriented = TRUE
-              break
-
-            }#THEN
-          if (oriented)
-            break
-        }#FOR
-
-      }#FOR
-
-    # Meek rule 4: a - b, a - c, a - d with d -> c and c -> b, and b, d
-    # non-adjacent, imply a -> b.
-    for (a in seq_len(n))
-      for (b in seq_len(n)) {
-
-        if (!undirected(a, b))
-          next
-
-        oriented = FALSE
-        for (cc in seq_len(n)) {
-
-          if (!(undirected(a, cc) && directed(cc, b)))
-            next
-
-          for (d in seq_len(n))
-            if ((d != b) && (d != a) && undirected(a, d) &&
-                directed(d, cc) && !adjacent(b, d)) {
-
-              amat[b, a] = 0L
-              changed = oriented = TRUE
-              break
-
-            }#THEN
-
-          if (oriented)
-            break
-
-        }#FOR
-
-      }#FOR
-
-    if (!changed)
-      break
-
-  }#REPEAT
-
-  return(amat)
-
-}#MEEK.RULES.CLOSURE
-
-# split a maximally-oriented PDAG (MPDAG) into its buckets: the connected
-# components of the undirected subgraph, each induced on the MPDAG so that the
-# within-bucket directed arcs are retained. The directed arcs are classified as
-# within-bucket (both endpoints in the same bucket, to be oriented consistently
-# by the AMO enumeration) or between-bucket (endpoints in different buckets, to
-# be re-attached verbatim to every extension). (Wienobst et al. 2023,
-# Definition 1; Algorithm 7, lines 6-7.)
+# split a maximally-oriented PDAG into its buckets, the connected components of
+# the undirected subgraph.
 pdag.buckets = function(amat, nodes, debug = FALSE) {
 
   n = length(nodes)
@@ -331,7 +186,7 @@ pdag.buckets = function(amat, nodes, debug = FALSE) {
 
   names(comp) = nodes
 
-  # the vertex set of each bucket.
+  # the node set of each bucket.
   bucket.nodes = lapply(seq_len(k), function(i) nodes[comp == i])
 
   # classify the directed arcs by whether their endpoints share a bucket.
@@ -363,32 +218,22 @@ pdag.buckets = function(amat, nodes, debug = FALSE) {
 
 }#PDAG.BUCKETS
 
-# enumerate the AMOs of the buckets of an MPDAG with the S+ restriction: a
-# modified Maximum Cardinality Search that, at each step, only picks a vertex from
-# the highest-label set that has no unvisited within-bucket parent (the set S+).
-# This makes every ordering conform to the within-bucket directed arcs, so that
-# orienting the (undirected and directed) within-bucket edges by the ordering
-# reproduces the directed arcs and lists each AMO exactly once. It is deliberately
-# separate from uccg.all.extensions(), the plain (CPDAG) MCS enumerator.
-# (Wienobst et al. 2023, Algorithm 6; Lemmas 3-4.) Returns a list of arc sets,
-# each the within-bucket edges oriented by one valid ordering.
+# enumerate the AMOs of the buckets of an MPDAG with the S+ restriction to
+# return a list of arc sets (the directed within-bucket edges).
 pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
 
   empty.arcs = matrix(character(0), ncol = 2,
                  dimnames = list(NULL, c("from", "to")))
 
-  # the skeleton of the buckets: the undirected edges plus the within-bucket
-  # directed arcs (with their direction dropped for the traversal, restored via
-  # the ordering). every such arc lies inside a single bucket by construction.
+  # the skeleton of the buckets.
   edges = rbind(buckets$undirected.arcs, buckets$within.arcs)
 
-  # only the vertices carrying a within-bucket edge need to be oriented; the rest
-  # (isolated vertices and singleton buckets) contribute a single empty AMO.
+  # isolated nodes and singleton buckets contribute a single empty AMO each.
   active = intersect(nodes, unique(as.vector(edges)))
   if (length(active) == 0)
     return(list(empty.arcs))
 
-  # neighbours in the skeleton and within-bucket parents of each active vertex.
+  # neighbours in the skeleton and within-bucket parents of each active node.
   nbr = sapply(active, function(v) character(0), simplify = FALSE)
   for (r in seq_len(nrow(edges))) {
 
@@ -416,7 +261,7 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
 
   }#ORIENT.BY
 
-  # vertices reachable from 'start' using only skeleton edges among 'allowed'.
+  # nodes reachable from 'start' using only skeleton edges among 'allowed'.
   reachable = function(start, allowed) {
 
     seen = start
@@ -436,7 +281,7 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
 
   }#REACHABLE
 
-  # the recursion state and the results, held by reference in an environment.
+  # track the recursion state and the results.
   n = length(active)
   state = new.env()
   state$A = vector(n + 1, mode = "list")
@@ -444,7 +289,7 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
   state$tau = character(0)
   state$results = vector(0, mode = "list")
 
-  # locate the label set that currently contains vertex w.
+  # locate the label set that currently contains node w.
   index.of = function(w)
     which(vapply(state$A, function(s) w %in% s, logical(1)))
 
@@ -458,13 +303,13 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
 
     }#THEN
 
-    # the highest-label set, restricted to the vertices with no unvisited parent.
+    # the highest-label set, restricted to the nodes with no unvisited parent.
     i = max(which(lengths(state$A) > 0))
     Splus = state$A[[i]][vapply(state$A[[i]],
               function(v) all(parents[[v]] %in% state$tau), logical(1))]
 
     if (length(Splus) == 0)
-      stop("no S+ vertex is available: 'x' is not an extendable MPDAG.")
+      stop("no S+ node is available: 'x' is not an extendable MPDAG.")
 
     v = Splus[1]
     x = v
@@ -501,7 +346,7 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
       state$A[[i]] = c(state$A[[i]], x)
       state$tau = setdiff(state$tau, x)
 
-      # explore the other first-vertex choices reachable from v within S+ only
+      # explore the other first-node choices reachable from v within S+ only
       # (choices outside S+ or unreachable from v would duplicate AMOs).
       if (x == v)
         R = reachable(v, Splus)
@@ -522,12 +367,12 @@ pdag.buckets.amos = function(buckets, nodes, debug = FALSE) {
 
 }#PDAG.BUCKETS.AMOS
 
-# enumerate all possible extensions of an undirected connected chordal graph.
+# enumerate all possible extensions of an undirected, connected chordal graph.
 uccg.all.extensions = function (ug, state, generate = TRUE, debug = FALSE) {
 
   n = nnodes(ug)
 
-  # initialise the global state at the top of the recursion.
+  # initialize the global state at the top of the recursion.
   if (missing(state)) {
 
     state = new.env()
@@ -560,7 +405,7 @@ uccg.all.extensions = function (ug, state, generate = TRUE, debug = FALSE) {
 
   }#THEN
 
-  # here starts the actual recursive exploration.
+  # actual recursive exploration.
   i = max(which(sapply(state$A, length) > 0))
   v = state$A[[i]][1]
   x = v

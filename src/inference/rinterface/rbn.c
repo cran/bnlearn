@@ -4,18 +4,18 @@
 #include "../../fitted/fitted.h"
 #include "../../include/sampling.h"
 #include "../../minimal/data.frame.h"
-#include "../../sanitization/data.h"
 
 /* build the per-node evidence structure from the SEXP. */
 fixed_node *evidence_from_SEXP(SEXP fix, fitted_bn fitted) {
 
-fixed_node *fixed = Calloc1D(fitted.nnodes, sizeof(fixed_node));
+fixed_node *fixed = NULL;
 SEXP fix_names;
 
-  /* no evidence: fix is a logical (FALSE). */
+  /* no evidence: fix is a logical, so generation is unconditional. */
   if (TYPEOF(fix) == LGLSXP)
-    return fixed;
+    return NULL;
 
+  fixed = Calloc1D(fitted.nnodes, sizeof(fixed_node));
   fix_names = getAttrib(fix, R_NamesSymbol);
 
   for (int j = 0; j < length(fix); j++) {
@@ -38,7 +38,6 @@ SEXP fix_names;
     SEXP el = VECTOR_ELT(fix, j);
     int n = length(el);
 
-    fixed[node].fixed = TRUE;
     fixed[node].n = n;
 
     if ((fitted.node_types[node] == DNODE) ||
@@ -91,6 +90,9 @@ SEXP fix_names;
 
 void FreeEvidence(fixed_node *fixed, int nnodes) {
 
+  if (fixed == NULL)
+    return;
+
   for (int i = 0; i < nnodes; i++) {
 
     Free1D(fixed[i].idx);
@@ -103,26 +105,20 @@ void FreeEvidence(fixed_node *fixed, int nnodes) {
 }/*FREEEVIDENCE*/
 
 /* generate random observations from a bayesian network. */
-SEXP rbn_master(SEXP fitted, SEXP n, SEXP fix, SEXP add_metadata, SEXP debug) {
+SEXP rbn_master(SEXP fitted, SEXP n, SEXP debug) {
 
 int num = INT(n);
 fitted_bn bn = fitted_network_from_SEXP(fitted);
-fixed_node *fixed = evidence_from_SEXP(fix, bn);
 tabular result_tab = { 0 };
 SEXP result;
 
   /* allocate the return value. */
   PROTECT(result = fit2df(fitted, num));
   /* build a tabular view of the result and generate the random observations. */
-  result_tab = tabular_from_SEXP(result, 0, 0);
-  c_rbn_master(bn, result_tab, fixed, isTRUE(debug));
-
-  /* add the metadata, if requested. */
-  if (isTRUE(add_metadata))
-    add_simulation_metadata(result, num);
+  result_tab = tabular_from_SEXP(result, 0, 0, R_NilValue);
+  c_rbn_master(bn, result_tab, NULL, isTRUE(debug));
 
   FreeTAB(result_tab);
-  FreeEvidence(fixed, bn.nnodes);
   FreeFittedBN(bn);
 
   UNPROTECT(1);

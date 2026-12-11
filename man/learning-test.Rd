@@ -12,20 +12,21 @@ data(learning.test)
 }
 \format{
 
-  The \code{learning.test} data set contains the following variables:
+  The \code{learning.test} data set contains 5000 observations of the
+  following 6 variables:
   \itemize{
 
-    \item \code{A}, a three-level factor with levels \code{a}, \code{b} and
+    \item \code{A}: a three-level factor with levels \code{a}, \code{b} and
       \code{c}.
-    \item \code{B}, a three-level factor with levels \code{a}, \code{b} and
+    \item \code{B}: a three-level factor with levels \code{a}, \code{b} and
       \code{c}.
-    \item \code{C}, a three-level factor with levels \code{a}, \code{b} and
+    \item \code{C}: a three-level factor with levels \code{a}, \code{b} and
       \code{c}.
-    \item \code{D}, a three-level factor with levels \code{a}, \code{b} and
+    \item \code{D}: a three-level factor with levels \code{a}, \code{b} and
       \code{c}.
-    \item \code{E}, a three-level factor with levels \code{a}, \code{b} and
+    \item \code{E}: a three-level factor with levels \code{a}, \code{b} and
       \code{c}.
-    \item \code{F}, a two-level factor with levels \code{a} and \code{b}.
+    \item \code{F}: a two-level factor with levels \code{a} and \code{b}.
 
   }
 

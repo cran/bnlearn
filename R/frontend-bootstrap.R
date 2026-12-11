@@ -1,7 +1,8 @@
 
 # generic frontend to {non,}parametric bootstrap.
 bn.boot = function(data, statistic, R = 200, m = nrow(data), algorithm,
-    algorithm.args = list(), statistic.args = list(), cluster, debug = FALSE) {
+    algorithm.args = list(), statistic.args = list(), cluster, shuffle = TRUE,
+    debug = FALSE) {
 
   # check the data are there.
   data = check.data(data, allow.missing = TRUE)
@@ -11,6 +12,7 @@ bn.boot = function(data, statistic, R = 200, m = nrow(data), algorithm,
   m = check.bootsize(m, data)
 
   check.logical(debug)
+  check.logical(shuffle)
   # check the learning algorithm.
   check.learning.algorithm(algorithm)
   # check the extra arguments for the learning algorithm.
@@ -25,6 +27,7 @@ bn.boot = function(data, statistic, R = 200, m = nrow(data), algorithm,
   # check the extra arguments for the statistic function.
   if (!is.list(statistic.args))
     statistic.args = as.list(statistic.args)
+  statistic.args = check.args.list(statistic.args, argname = "statistic.args")
 
   # check the cluster.
   cluster = check.cluster(cluster)
@@ -41,12 +44,10 @@ bn.boot = function(data, statistic, R = 200, m = nrow(data), algorithm,
 
   }#THEN
 
-  if (algorithm == "fast.iamb")
-    warning("fast.iamb() is deprecated and will be removed in 2027.")
-
   bootstrap.backend(data = data, statistic = statistic, R = R, m = m,
     algorithm = algorithm, algorithm.args = algorithm.args,
-    statistic.args = statistic.args, cluster = cluster, debug = debug)
+    statistic.args = statistic.args, cluster = cluster, shuffle = shuffle,
+    debug = debug)
 
 }#BN.BOOT
 
@@ -87,9 +88,6 @@ boot.strength = function(data, cluster, R = 200, m = nrow(data), algorithm,
 
   }#THEN
 
-  if (algorithm == "fast.iamb")
-    warning("fast.iamb() is deprecated and will be removed in 2027.")
-
   res = arc.strength.boot(data = data, cluster = cluster, R = R, m = m,
           algorithm = algorithm, algorithm.args = algorithm.args, arcs = NULL,
           cpdag = cpdag, shuffle = shuffle, debug = debug)
@@ -105,7 +103,7 @@ boot.strength = function(data, cluster, R = 200, m = nrow(data), algorithm,
 }#BOOT.STRENGTH
 
 # perform cross-validation.
-bn.cv = function(data, bn, loss = NULL, ..., algorithm.args = list(),
+bn.cv = function(data, bn, loss, ..., algorithm.args = list(),
     loss.args = list(), fit, fit.args = list(), method = "k-fold", cluster,
     debug = FALSE) {
 
@@ -116,6 +114,9 @@ bn.cv = function(data, bn, loss = NULL, ..., algorithm.args = list(),
   method = check.cv.method(method)
   # check the extra arguments for the cross-validation method.
   extra.args = check.cv.args(method, list(...), data)
+  # check the arguments passed to the loss and fitting functions.
+  loss.args = check.args.list(loss.args, argname = "loss.args")
+  fit.args = check.args.list(fit.args, argname = "fit.args")
   # check the fitting method (maximum likelihood, bayesian, etc.)
   fit = check.fitting.method(fit, data)
   # check the cluster.
@@ -143,14 +144,11 @@ bn.cv = function(data, bn, loss = NULL, ..., algorithm.args = list(),
     algorithm.args = check.learning.algorithm.args(algorithm.args)
     # since we have no other way to guess, copy the label of the target
     # variable from the arguments of the classifier.
-    if ((loss %in% c("pred", "pred-exact", "pred-lw")) &&
+    if ((loss %in% c("pred", "pred-exact", "f1", "auroc")) &&
         (is.null(loss.args$target)) && (bn %in% classification.algorithms))
       loss.args$target = algorithm.args$training
     # check the extra arguments passed down to the loss function.
     loss.args = check.loss.args(loss, bn, nodes, data, loss.args)
-
-    if (bn == "fast.iamb")
-      warning("fast.iamb() is deprecated and will be removed in 2027.")
 
   }#THEN
   else if (is(bn, "bn")) {
@@ -177,6 +175,9 @@ bn.cv = function(data, bn, loss = NULL, ..., algorithm.args = list(),
         warning(deparse(substitute(bn)), " is just a skeleton (no arc directions ",
           "have been learned) and trying to extend it is probably wrong.")
 
+      # the extension must not choose directions banned by the model assumptions.
+      bn$learning$illegal = list.illegal.arcs(names(data), data, fit)
+      bn$arcs = bn$arcs[!which.listed(bn$arcs, bn$learning$illegal), , drop = FALSE]
       # try to extend the network into a completely directed graph, keeping as
       # many of the original arc directions are possible.
       bn = cpdag.extension(cpdag.backend(bn, moral = TRUE, wlbl = TRUE))

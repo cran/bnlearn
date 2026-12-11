@@ -146,8 +146,7 @@ mpe.gaussian.query = function(mvn, event, evidence, value) {
 
   if (length(evidence) == 0) {
 
-    # if there is no evidence, use the marginal expectations of the event
-    # variables.
+    # if there is no evidence, use the marginal expectations of event variables.
     mpe = mvn$mu[event]
 
   }#THEN

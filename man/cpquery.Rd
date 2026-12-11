@@ -4,22 +4,22 @@
 \title{Perform conditional probability queries}
 \description{
 
-  Perform conditional probability queries (CPQs).
+  Perform conditional probability queries (CPQs) using approximate inference
+  algorithms.
 
 }
 \usage{
-cpquery(fitted, event, evidence, cluster, method = "ls", ...,
-  debug = FALSE)
-cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
-  debug = FALSE)
-
+cpquery(fitted, event, evidence, cluster, method = "ls", ..., debug = FALSE)
+cpdist(fitted, nodes, evidence, cluster, method = "ls", ..., debug = FALSE)
 }
 \arguments{
   \item{fitted}{an object of class \code{bn.fit}.}
   \item{event, evidence}{see below.}
   \item{nodes}{a vector of character strings, the labels of the nodes whose
     conditional distribution we are interested in.}
-  \item{cluster}{an optional cluster object from package \pkg{parallel}.}
+  \item{cluster}{an optional cluster object from package \pkg{parallel}. If
+    specified, the random samples are split evenly among its slave processes and
+    debugging output is disabled.}
   \item{method}{a character string, the method used to perform the conditional
     probability query. Currently, only \emph{logic sampling} (\code{"ls"}, the
     default) and \emph{likelihood weighting} (\code{"lw"}) are implemented.}
@@ -39,10 +39,13 @@ cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
   filters, so they may return slightly different values on different runs due to
   simulation noise.
 
+  If none of the random samples matches the \code{evidence}, which is the case
+  if the \code{evidence} has probability zero and can happen by chance if it
+  is rare, \code{cpquery()} returns \code{0} and \code{cpdist()} returns a
+  data frame with no observations.
+
 }
 \section{Logic Sampling}{
-
-  Logic sampling is an \emph{approximate inference} algorithm.
 
   The \code{event} and \code{evidence} arguments must be two expressions
   describing the event of interest and the conditioning evidence in a format
@@ -55,13 +58,14 @@ cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
 
   \itemize{
 
-    \item \code{n}: a positive integer number, the number of random samples
+    \item \code{n}: a positive integer, the number of random samples
       to generate from \code{fitted}. The default value is
-      \code{5000 * log10(nparams(fitted))} for discrete and conditional Gaussian
-      networks and \code{500 * nparams(fitted)} for Gaussian networks.
+      \code{5000 * max(1, round(log10(nparams(fitted))))} for discrete and
+      conditional Gaussian networks and \code{500 * nparams(fitted)} for
+      Gaussian networks.
 
-    \item \code{batch}: a positive integer number, the number of random samples
-      that are generated at one time. Defaults to \code{10^4}. If the \code{n}
+    \item \code{batch}: a positive integer, the number of random samples that
+      are generated at one time. The default value is \code{10^4}. If \code{n}
       is very large (say, \code{10^12}), R would run out of memory if it tried
       to generate them all at once. Instead, random samples are generated in
       batches of size \code{batch}, and each batch is discarded before
@@ -89,9 +93,6 @@ cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
 
 }
 \section{Likelihood Weighting}{
-
-  Likelihood weighting is an \emph{approximate inference} algorithm based on
-  Monte Carlo sampling.
 
   The \code{event} argument must be an expression describing the event of
   interest, as in logic sampling. The \code{evidence} argument must be a named
@@ -129,7 +130,8 @@ cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
 \value{
 
   \code{cpquery()} returns a numeric value, the conditional probability of
-  \code{event} conditional on \code{evidence}.
+  \code{event} conditional on \code{evidence}. It is \code{1} if \code{event}
+  is \code{TRUE}.
 
   \code{cpdist()} returns a data frame containing the samples generated from the
   conditional distribution of the \code{nodes} conditional on \code{evidence}.
@@ -137,6 +139,20 @@ cpdist(fitted, nodes, evidence, cluster, method = "ls", ...,
   \code{method} attribute storing the value of the \code{method} argument. In
   likelihood weighting, the weights are also attached as an attribute named
   \code{weights}.
+
+}
+\note{
+
+  The \code{event} and \code{evidence} expressions are evaluated in the
+  environment in which \code{cpquery()} and \code{cpdist()} are called. This
+  makes it possible to build them programmatically (for instance, with
+  \code{parse()}) from within another function, using variables local to that
+  function.
+
+  In \code{cpdist()}, the \code{nodes} argument should be passed by name when
+  the \code{n} tuning parameter is used, as in \code{cpdist(fitted, nodes =
+  "A", evidence = TRUE, n = 1000)}: otherwise \code{n} is matched to
+  \code{nodes} by partial matching.
 
 }
 \references{
@@ -155,7 +171,6 @@ fitted = bn.fit(hc(learning.test), learning.test)
 # the result should be around 0.025.
 cpquery(fitted, (B == "b"), (A == "a"))
 # programmatically build a conditional probability query...
-var = names(learning.test)
 obs = 2
 str = paste("(", names(learning.test)[-3], " == '",
         sapply(learning.test[obs, -3], as.character), "')",
@@ -171,7 +186,7 @@ eval(parse(text = cmd))
 attr(predict(fitted, "C", learning.test[obs, -3], prob = TRUE), "prob")
 # do the same with likelihood weighting.
 cpquery(fitted, event = eval(parse(text = str2)),
-  evidence = as.list(learning.test[2, -3]), method = "lw")
+  evidence = as.list(learning.test[obs, -3]), method = "lw")
 attr(predict(fitted, "C", learning.test[obs, -3],
                method = "bayes-lw", prob = TRUE), "prob")
 # conditional distribution of A given C == "c".
@@ -185,7 +200,8 @@ cpquery(fitted,
   event = ((A >= 0) & (A <= 1)) & ((B >= 0) & (B <= 3)),
   evidence = (C + D < 10))
 }
-
+\seealso{\code{\link[=predict.bn.fit]{predict}}, \code{\link{mutilated}},
+  \code{\link{rbn}}.}
 \author{Marco Scutari}
 \keyword{inference}
 \keyword{simulation}

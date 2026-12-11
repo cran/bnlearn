@@ -1,17 +1,21 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
+#include "../core/data.table.h"
 #include "../include/globals.h"
 #include "../math/linear.algebra.h"
+#include "../math/sparse.amat.h"
 #include "../minimal/common.h"
 #include "../minimal/data.frame.h"
+#include "scores.h"
 
-double glik(SEXP x, double *nparams) {
+/* log-likelihood of a Gaussian root node. */
+double glik(double *xx, int num, double *nparams) {
 
-int i = 0, num = length(x);
-double *xx = REAL(x), xm = 0, res = 0;
+int i = 0;
+double xm = 0, res = 0;
 long double sd = 0;
 
-  /* compute the mean, */
+  /* compute the mean. */
   for (i = 0; i < num; i++)
     xm += xx[i];
   xm /= num;
@@ -36,8 +40,7 @@ long double sd = 0;
     for (i = 0; i < num; i++)
       res += dnorm(xx[i], xm, (double)sd, TRUE);
 
-  /* we may want to store the number of parameters (one mean, one standard
-   * deviation). */
+  /* store the number of parameters (mean and standard deviation). */
   if (nparams)
     *nparams = 2;
 
@@ -45,17 +48,12 @@ long double sd = 0;
 
 }/*GLIK*/
 
-double cglik(SEXP x, SEXP data, SEXP parents, double *nparams) {
+/* log-likelihood of a Gaussian node given its parents. */
+double cglik(double *xx, int nrow, double **dd, int ncol, double *nparams) {
 
-int i = 0, nrow = length(x), ncol = length(parents);
-double *xx = REAL(x), **dd = NULL, res = 0, *fitted = NULL, sd = 0;
-SEXP data_x;
+int i = 0;
+double res = 0, *fitted = NULL, sd = 0;
 
-  /* dereference the data. */
-  PROTECT(data_x = c_dataframe_column(data, parents, FALSE, FALSE));
-  dd = Calloc1D(ncol, sizeof(double *));
-  for (i = 0; i < ncol; i++)
-    dd[i] = REAL(VECTOR_ELT(data_x, i));
   /* allocate the fitted values. */
   fitted = Calloc1D(nrow, sizeof(double));
 
@@ -68,43 +66,58 @@ SEXP data_x;
     for (i = 0; i < nrow; i++)
       res += dnorm(xx[i], fitted[i], (double)sd, TRUE);
 
-  /* we may want to store the number of parameters (one intercept, one
-   * regression coefficient per parent, one residuals standard deviation). */
+  /* store the number of parameters (coefficients and standard deviation). */
   if (nparams)
     *nparams = ncol + 2;
 
   Free1D(fitted);
-  Free1D(dd);
-
-  UNPROTECT(1);
 
   return res;
 
 }/*CGLIK*/
 
-double loglik_gnode(SEXP target, SEXP x, SEXP data, double *nparams,
+/* log-likelihood of a Gaussian node, optionally returning its number of
+ * parameters and parents. */
+double loglik_gnode(SEXP target, sparse_amat sam, tabular dt, double *nparams,
     int *nparents, bool debugging) {
 
-double loglik = 0;
-char *t = (char *)CHAR(STRING_ELT(target, 0));
-SEXP nodes, node_t, parents, data_t;
+double loglik = 0, **dd = NULL;
+const char *t = CHAR(STRING_ELT(target, 0));
+int node = 0, npar = 0, i = 0, it = 0;
 
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  /* extract the node's column from the data frame. */
-  data_t = c_dataframe_column(data, target, TRUE, FALSE);
+  /* get the parents of the node from the sparse adjacency matrix. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
+
+  /* locate the node's (continuous) column in the tabular data. */
+  node = dt.map[tabular_column(dt, t)];
 
   /* compute the log-likelihood. */
-  if (length(parents) == 0)
-    loglik = glik(data_t, nparams);
-  else
-    loglik = cglik(data_t, data, parents, nparams);
+  if (npar == 0) {
+
+    loglik = glik(dt.ccol[node], dt.m.nobs, nparams);
+
+  }/*THEN*/
+  else {
+
+    /* gather the parents' columns. */
+    dd = Calloc1D(npar, sizeof(double *));
+    for (i = 0; i < npar; i++) {
+
+      int pc =
+        dt.map[tabular_column(dt, sam.labels[sam.colidx[sam.rowptr[it] + i]])];
+      dd[i] = dt.ccol[pc];
+
+    }/*FOR*/
+
+    loglik = cglik(dt.ccol[node], dt.m.nobs, dd, npar, nparams);
+
+    Free1D(dd);
+
+  }/*ELSE*/
 
   if (nparents)
-    *nparents = length(parents);
+    *nparents = npar;
 
   if (debugging)
     Rprintf("  > log-likelihood is %lf.\n", loglik);

@@ -7,6 +7,22 @@
   How whitelists and blacklists are used in structure learning.
 
 }
+\details{
+
+  Whitelists and blacklists are sets of arcs, specified as a data frame or a
+  matrix with two columns (optionally labelled "from" and "to") containing
+  node labels; a single arc can be given as a character vector of two labels.
+  Duplicated arcs are removed with a warning.
+
+  Any arc whitelisted and blacklisted at the same time is assumed to be
+  whitelisted, and is thus removed from the blacklist.
+
+  The following are errors: node labels that are not in the data; an arc from
+  a node to itself in the whitelist; whitelisted arcs that form a cycle; and,
+  in conditional Gaussian networks, a whitelisted arc from a continuous node
+  to a discrete node.
+
+}
 \section{Constraint-based Algorithms}{
 
   Constraint-based algorithms support arc whitelisting and blacklisting as
@@ -26,8 +42,11 @@
 
   }
 
-  Any arc whitelisted and blacklisted at the same time is assumed to be
-  whitelisted, and is thus removed from the blacklist.
+  Algorithms that learn the skeleton of the network (\code{mmpc()},
+  \code{si.hiton.pc()} and \code{hpc()} with \code{undirected = TRUE}, the
+  default) disregard arc directions: an arc is excluded only if it is
+  blacklisted in both directions, and whitelisted arcs are returned as
+  undirected arcs.
 
 }
 \section{Score-based Algorithms}{
@@ -70,4 +89,24 @@
   guaranteed to be present in the learned graph.
 
 }
+\section{Causal Discovery Algorithms}{
+
+  In DirectLiNGAM, blacklisted arcs are never present in the learned graph.
+  Arcs whitelisted in one direction are present with that direction; arcs
+  whitelisted in both directions are present, with the direction set by the
+  learning algorithm.
+
+}
+\examples{
+data(learning.test)
+
+wl = data.frame(from = "A", to = "F")
+bl = data.frame(from = c("A", "B"), to = c("B", "A"))
+dag = hc(learning.test, whitelist = wl, blacklist = bl)
+arcs(dag)
+dag$learning$whitelist
+dag$learning$blacklist
+}
+\seealso{\code{\link{structure learning}}, \code{\link{structural.em}},
+  \code{\link{tree.bayes}}, \code{\link{learn.mb}}, \code{\link{whitelist}}.}
 \keyword{package}

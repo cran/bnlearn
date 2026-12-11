@@ -4,17 +4,17 @@
 /* one-dimensional contingency table. */
 typedef struct {
 
-  int llx;     /* first (and only) dimension. */
-  int nobs;    /* total count over all cells. */
-  int *n;      /* contingency table. */
+  int llx;      /* first (and only) dimension. */
+  int nobs;     /* total count over all cells. */
+  int *n;       /* contingency table. */
 
 } counts1d;
 
 /* two-dimensional contingency table. */
-typedef struct{
+typedef struct {
 
   int llx;      /* first dimension. */
-  int lly;      /* second dimension */
+  int lly;      /* second dimension. */
   int nobs;     /* total count over all cells. */
   int **n;      /* contingency table. */
   int *ni;      /* marginal counts for the first dimension. */
@@ -22,12 +22,11 @@ typedef struct{
 
 } counts2d;
 
-/* three-dimensional contingency table, as an array of two-dimensional tables
- * spanning the third dimension. */
+/* three-dimensional contingency table, as an array of two-dimensional ones. */
 typedef struct {
 
   int llx;      /* first dimension. */
-  int lly;      /* second dimension */
+  int lly;      /* second dimension. */
   int llz;      /* third dimension. */
   int nobs;     /* total count over all cells. */
   int ***n;     /* contingency table. */

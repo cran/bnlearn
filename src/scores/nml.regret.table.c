@@ -1,9 +1,9 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
-#include "../math/linear.algebra.h"
 #include "scores.h"
 
-double get_regret_k2(int N, double *logs, double *logfacs) {
+/* log-regret of a binary variable with 'N' observations. */
+static double get_regret_k2(int N, double *logs, double *logfacs) {
 
 double res = 0.0;
 
@@ -24,16 +24,17 @@ double res = 0.0;
 
 }/*GET_REGRET_K2*/
 
-void fill_regrets_up_to_K(int K, int n, double *regret_table) {
+/* fill the regrets for 3 to 'K' levels by recurrence. */
+static void fill_regrets_up_to_K(int K, int n, double *table) {
 
 double rk_prev_prev = 1.0;
-double rk_prev = exp(regret_table[CMC(2, n, K + 1)]);
+double rk_prev = exp(table[CMC(2, n, K + 1)]);
 double rk = 0;
 
   for (int k = 3; k <= K; ++k) {
 
     rk = rk_prev + rk_prev_prev / (k - 2) * n;
-    regret_table[CMC(k, n, K + 1)] = log(rk);
+    table[CMC(k, n, K + 1)] = log(rk);
     rk_prev_prev = rk_prev;
     rk_prev = rk;
 
@@ -41,11 +42,12 @@ double rk = 0;
 
 }/*FILL_REGRETS_UP_TO_K*/
 
+/* allocate and fill the table of exact regrets. */
 double *get_regret_table(int N, int K) {
 
-double *logs = (double *) Calloc1D((N + 1), sizeof(double));
-double *logfacs = (double *) Calloc1D((N + 1), sizeof(double));
-double *regret_table = (double *) Calloc1D((N + 1) * (K + 1), sizeof(double));
+double *logs = Calloc1D((N + 1), sizeof(double));
+double *logfacs = Calloc1D((N + 1), sizeof(double));
+double *table = Calloc1D((N + 1) * (K + 1), sizeof(double));
 
   /* cache a table of logarithms. */
   for (int n = 1; n <= N; ++n)
@@ -57,14 +59,14 @@ double *regret_table = (double *) Calloc1D((N + 1) * (K + 1), sizeof(double));
 
   for (int n = 1; n <= N; ++n) {
 
-    regret_table[CMC(2, n, K + 1)] = get_regret_k2(n, logs, logfacs);
-    fill_regrets_up_to_K(K, n, regret_table);
+    table[CMC(2, n, K + 1)] = get_regret_k2(n, logs, logfacs);
+    fill_regrets_up_to_K(K, n, table);
 
   }/*FOR*/
 
   Free1D(logfacs);
   Free1D(logs);
 
-  return regret_table;
+  return table;
 
 }/*GET_REGRET_TABLE*/

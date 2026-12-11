@@ -1,32 +1,4 @@
 
-incremental.association = function(data, cluster = NULL, whitelist, blacklist,
-    test, alpha, extra.args = list(), max.sx = ncol(data), debug = FALSE) {
-
-  nodes = names(data)
-
-  # 1. [Compute Markov Blankets]
-  mb = smartSapply(cluster, as.list(nodes), ia.markov.blanket, data = data,
-         nodes = nodes, alpha = alpha, extra.args = extra.args,
-         whitelist = whitelist, blacklist = blacklist, test = test,
-         max.sx = max.sx, debug = debug)
-  names(mb) = nodes
-
-  # check markov blankets for consistency.
-  mb = bn.recovery(mb, nodes = nodes, mb = TRUE, debug = debug)
-
-  # 2. [Compute Graph Structure]
-  mb = smartSapply(cluster, as.list(nodes), neighbour, mb = mb, data = data,
-         alpha = alpha, extra.args = extra.args, whitelist = whitelist,
-         blacklist = blacklist, test = test, max.sx = max.sx,  debug = debug)
-  names(mb) = nodes
-
-  # check neighbourhood sets for consistency.
-  mb = bn.recovery(mb, nodes = nodes, debug = debug)
-
-  return(mb)
-
-}#INCREMENTAL.ASSOCIATION
-
 ia.markov.blanket = function(target, data, nodes, alpha, extra.args = list(),
     whitelist, blacklist, start = character(0), test, max.sx = ncol(data),
     debug = FALSE) {
@@ -41,10 +13,10 @@ ia.markov.blanket = function(target, data, nodes, alpha, extra.args = list(),
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* learning the markov blanket of", target, ".\n")
+    cat("* learning the markov blanket of ", target, ".\n", sep = "")
 
     if (length(start) > 0)
-      cat("* initial set includes '", mb, "'.\n")
+      cat("* initial set includes '", paste(mb, collapse = " "), "'.\n", sep = "")
 
   }#THEN
 
@@ -52,7 +24,7 @@ ia.markov.blanket = function(target, data, nodes, alpha, extra.args = list(),
   # between them of course they are in each other's markov blanket).
   # arc direction is irrelevant here.
   mb = unique(c(mb, whitelisted))
-  nodes = nodes[nodes %!in% mb]
+  nodes = nodes[nodes %notin% mb]
   # blacklist is not checked, not all nodes in a markov blanket must be
   # neighbours.
 
@@ -67,23 +39,18 @@ ia.markov.blanket = function(target, data, nodes, alpha, extra.args = list(),
     if (length(mb) > max.sx) {
 
        if (debug)
-         cat("  @ limiting conditioning sets to", max.sx, "nodes.\n")
+         cat("  @ limiting conditioning sets to ", max.sx, " nodes.\n", sep = "")
 
       break
 
     }#THEN
 
     # get an association measure for each of the available nodes.
-    association = indep.test(nodes, target, sx = mb, test = test, data = data,
-                    extra.args = extra.args, alpha = alpha)
-
-    if (debug) {
-
+    if (debug)
       cat("  * checking nodes for association.\n")
-      sapply(names(association),
-        function(x) {  cat("    >", x, "has p-value", association[x], ".\n")})
 
-    }#THEN
+    association = indep.test(nodes, target, sx = mb, test = test, data = data,
+                    extra.args = extra.args, alpha = alpha, debug = debug)
 
     # stop if there are no candidates for inclusion.
     if (all(association > alpha))
@@ -93,10 +60,10 @@ ia.markov.blanket = function(target, data, nodes, alpha, extra.args = list(),
 
     if (debug) {
 
-      cat("    @", to.add, "included in the markov blanket ( p-value:",
-        association[to.add], ").\n")
-      cat("    > markov blanket (", length(mb) + 1, "nodes ) now is '",
-        c(mb, to.add), "'.\n")
+      cat("    @ ", to.add, " included in the markov blanket (p-value: ",
+        association[to.add], ").\n", sep = "")
+      cat("    > markov blanket (", length(mb) + 1, " nodes) now is '",
+        paste(c(mb, to.add), collapse = " "), "'.\n", sep = "")
 
     }#THEN
 

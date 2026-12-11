@@ -1,6 +1,5 @@
 
-# a modified depth-first search, which is able to cope with cycles
-# and mixed/undirected graphs.
+# a modified depth-first search, which can cope with cycles and mixed graphs.
 has.path = function(from, to, nodes, amat, exclude.direct = FALSE,
     underlying.graph = FALSE, debug = FALSE) {
 
@@ -16,11 +15,24 @@ has.path = function(from, to, nodes, amat, exclude.direct = FALSE,
 
 }#HAS.PATH
 
-# convert a set of neighbourhoods (markov blankets, neighbours, ...) into the
-# corresponding arc set.
+# check for a directed path from an arc set.
+has.path.from.arcs = function(from, to, nodes, arcs, exclude.direct = FALSE) {
+
+  .Call(call_arcs_has_path,
+        from = which(nodes == from),
+        to = which(nodes == to),
+        arcs = arcs,
+        nodes = nodes,
+        exclude.direct = exclude.direct)
+
+}#HAS.PATH.FROM.ARCS
+
+# convert a set of {markov blankets, neighbours} into an arc set.
 sets2arcs = function(sets, nodes) {
 
-  empty = sapply(sets, function(x) {(length(x$nbr) == 0) || is.null(x$nbr) || identical(x$nbr, "")})
+  empty = sapply(sets, function(x) {
+                  (length(x$nbr) == 0) || is.null(x$nbr) || identical(x$nbr, "")
+                 })
   result = do.call(rbind, lapply(nodes[!empty],
                function(x) { cbind(from = x, to = sets[[x]][['nbr']]) }))
 
@@ -60,9 +72,8 @@ dag2ug.backend = function(x, moral = FALSE, debug = FALSE) {
                moral = moral,
                debug = debug)
 
-  # update the arcs of the network.
+  # update the arcs and the network structure.
   x$arcs = arcs
-  # update the network structure.
   x$nodes = cache.structure(nodes = nodes, arcs = arcs)
   # make it really clear the graph does not contain any information about arc
   # directions.
@@ -89,7 +100,7 @@ pdag2dag.backend = function(arcs, ordering) {
 
 # apply random arc operators to the graph.
 perturb.backend = function(network, iter, ops = c("set", "drop", "reverse"),
-    nodes, amat, maxp = Inf, whitelist = NULL, blacklist = NULL,
+    nodes, maxp = Inf, whitelist = NULL, blacklist = NULL,
     debug = FALSE) {
 
   # use a safety copy of the graph.
@@ -110,67 +121,79 @@ perturb.backend = function(network, iter, ops = c("set", "drop", "reverse"),
   # lack of legal operations.
   for (i in seq_len(3 * iter)) {
 
-    # count the parents of each node.
-    nparents = colSums(amat)
-
-    to.be.added = arcs.to.be.added(amat, nodes, blacklist = blacklist,
-                    nparents = nparents, maxp = maxp)
-    to.be.dropped = arcs.to.be.dropped(new$arcs, whitelist = whitelist)
-    to.be.reversed = arcs.to.be.reversed(new$arcs, blacklist = blacklist,
-                       nparents = nparents, maxp = maxp)
-
     # no more operation to do.
     if (iter == 0) break
 
-    # choose which arc operator to use.
+    # count the parents of each node from the arc set.
+    nparents = tabulate(match(new$arcs[, "to"], nodes), nbins = length(nodes))
+    nparents = structure(nparents, names = nodes)
+
+    # choose which arc operator to use, then build only the set of arcs that
+    # operator applies to (rather than all three sets every iteration).
     op = sample(ops, 1, replace = TRUE)
     # choose the arc we apply the operator to.
-    if ((op == "set") && (nrow(to.be.added) > 0)) {
+    if (op == "set") {
 
-      a = sample(seq_len(nrow(to.be.added)), 1, replace = TRUE)
-      arc = to.be.added[a, ]
+      to.be.added = arcs.to.be.added(new$arcs, nodes, blacklist = blacklist,
+                      nparents = nparents, maxp = maxp)
 
-      # if the arc creates cycles, choose another one.
-      if (!has.path(arc[2], arc[1], nodes, amat)) {
+      if (nrow(to.be.added) > 0) {
 
-        new$arcs = set.arc.direction(from = arc[1], to = arc[2],
-                     arcs = new$arcs, debug = debug)
+        a = sample(seq_len(nrow(to.be.added)), 1, replace = TRUE)
+        arc = to.be.added[a, ]
+
+        # if the arc creates cycles, choose another one.
+        if (!has.path.from.arcs(arc[2], arc[1], nodes, new$arcs)) {
+
+          new$arcs = set.arc.direction(from = arc[1], to = arc[2],
+                       arcs = new$arcs, debug = debug)
+
+          updates = c(updates, arc[2])
+
+        }#THEN
+
+      }#THEN
+
+    }#THEN
+    else if (op == "drop") {
+
+      to.be.dropped = arcs.to.be.dropped(new$arcs, whitelist = whitelist)
+
+      if (nrow(to.be.dropped) > 0) {
+
+        a = sample(seq_len(nrow(to.be.dropped)), 1, replace = TRUE)
+        arc = to.be.dropped[a, ]
+
+        new$arcs = drop.arc.backend(arcs = new$arcs, dropped = arc,
+                     debug = debug)
 
         updates = c(updates, arc[2])
 
       }#THEN
 
     }#THEN
-    else if ((op == "drop") && (nrow(to.be.dropped) > 0)) {
+    else if (op == "reverse") {
 
-      a = sample(seq_len(nrow(to.be.dropped)), 1, replace = TRUE)
-      arc = to.be.dropped[a, ]
+      to.be.reversed = arcs.to.be.reversed(new$arcs, blacklist = blacklist,
+                         nparents = nparents, maxp = maxp)
 
-      new$arcs = drop.arc.backend(arcs = new$arcs, dropped = arc,
-                   debug = debug)
+      if (nrow(to.be.reversed) > 0) {
 
-      updates = c(updates, arc[2])
+        a = sample(seq_len(nrow(to.be.reversed)), 1, replace = TRUE)
+        arc = to.be.reversed[a, ]
 
-    }#THEN
-    else if ((op == "reverse") && (nrow(to.be.reversed) > 0)) {
+        if (!has.path.from.arcs(arc[1], arc[2], nodes, new$arcs, exclude.direct = TRUE)) {
 
-      a = sample(seq_len(nrow(to.be.reversed)), 1, replace = TRUE)
-      arc = to.be.reversed[a, ]
+          new$arcs = reverse.arc.backend(from = arc[1], to = arc[2],
+                       arcs = new$arcs, debug = debug)
 
-      if (!has.path(arc[1], arc[2], nodes, amat, exclude.direct = TRUE)) {
+          updates = c(updates, arc)
 
-        new$arcs = reverse.arc.backend(from = arc[1], to = arc[2],
-                     arcs = new$arcs, debug = debug)
-
-        updates = c(updates, arc)
+        }#THEN
 
       }#THEN
 
     }#ELSE
-
-    # update the adjacency matrix, so that has.path() works on the next
-    # iteration.
-    amat = arcs2amat(arcs = new$arcs, nodes = nodes)
 
     # decrease the iteration counter.
     if (!identical(new$arcs, network$arcs))
@@ -208,8 +231,8 @@ structural.hamming.distance = function(learned, true, wlbl = FALSE,
 hamming.distance = function(learned, true, debug = FALSE) {
 
   .Call(call_shd,
-        learned = dag2ug.backend(learned),
-        golden = dag2ug.backend(true),
+        learned = learned,
+        golden = true,
         debug = debug)
 
 }#HAMMING.DISTANCE
@@ -223,7 +246,6 @@ colliders.backend = function(x, return.arcs = FALSE, including.shielded = TRUE,
   coll = .Call(call_colliders,
                arcs = x$arcs,
                nodes = nodes,
-               return.arcs = return.arcs,
                shielded = including.shielded,
                unshielded = including.unshielded,
                debug = debug)
@@ -310,11 +332,10 @@ dseparation = function(bn, x, y, z) {
   # get its moral graph.
   mgraph = dag2ug.backend(ucgraph, moral = TRUE)
   # remove z and incident arcs to block paths.
-  upper.closure = upper.closure[upper.closure %!in% z]
+  upper.closure = upper.closure[upper.closure %notin% z]
   mgraph = subgraph.backend(mgraph, upper.closure)
   # look for a path between x and y.
-  connected = has.path(x, y, nodes = upper.closure,
-                amat = arcs2amat(mgraph$arcs, upper.closure))
+  connected = has.path.from.arcs(x, y, nodes = upper.closure, arcs = mgraph$arcs)
 
   return(!connected)
 
@@ -368,7 +389,6 @@ compare.backend = function(target.arcs, current.arcs, nodes, arcs = FALSE) {
 # check whether connected components are chordal.
 connected.components = function(x, debug = FALSE) {
 
-  # check whether igraph is loaded.
   check.and.load.package("igraph")
 
   # get the undirected arcs.

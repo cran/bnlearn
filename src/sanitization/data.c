@@ -5,6 +5,7 @@
 #include "../minimal/strings.h"
 #include "../sanitization/data.h"
 
+/* check that the columns of a data frame have no infinite values. */
 SEXP data_frame_finite(SEXP data) {
 
 int i = 0, j = 0, ncol = length(data), nrow = length(VECTOR_ELT(data, 0));
@@ -17,7 +18,7 @@ SEXP nodes = getAttrib(data, R_NamesSymbol);
 
     for (j = 0; j < nrow; j++)
       if (!R_FINITE(xx[j]) && !ISNAN(xx[j]))
-        error("columns %s contains non-finite values.", NODE(i));
+        error("column %s contains non-finite values.", LABEL(nodes, i));
 
   }/*FOR*/
 
@@ -25,6 +26,7 @@ SEXP nodes = getAttrib(data, R_NamesSymbol);
 
 }/*DATA_FRAME_FINITE*/
 
+/* count the observed values in each row and in each column. */
 SEXP count_observed_values(SEXP data) {
 
 int i = 0, j = 0, ncol = length(data), nrow = length(VECTOR_ELT(data, 0));
@@ -50,29 +52,29 @@ SEXP counts, rows, cols, temp;
 
     switch(TYPEOF(temp)) {
 
-       case REALSXP:
+      case REALSXP:
 
-         temp_real = REAL(temp);
-         for (i = 0; i < nrow; i++) {
+        temp_real = REAL(temp);
+        for (i = 0; i < nrow; i++) {
 
-           rr[i] += !ISNAN(temp_real[i]);
-           cc[j] += !ISNAN(temp_real[i]);
+          rr[i] += !ISNAN(temp_real[i]);
+          cc[j] += !ISNAN(temp_real[i]);
 
-         }/*FOR*/
+        }/*FOR*/
 
-         break;
+        break;
 
-       case INTSXP:
+      case INTSXP:
 
-         temp_integer = INTEGER(temp);
-         for (i = 0; i < nrow; i++) {
+        temp_integer = INTEGER(temp);
+        for (i = 0; i < nrow; i++) {
 
-           rr[i] += (temp_integer[i] != NA_INTEGER);
-           cc[j] += (temp_integer[i] != NA_INTEGER);
+          rr[i] += (temp_integer[i] != NA_INTEGER);
+          cc[j] += (temp_integer[i] != NA_INTEGER);
 
-         }/*FOR*/
+        }/*FOR*/
 
-         break;
+        break;
 
     }/*SWITCH*/
 
@@ -117,30 +119,30 @@ SEXP metadata, counts, complete, latent;
 
 }/*ADD_SIMULATION_METADATA*/
 
+/* the type of a data frame: continuous, discrete, ordinal or mixed. */
 SEXP data_type(SEXP data) {
 
 int i = 0, numeric = 0, categorical = 0, ordinal = 0, ncol = length(data);
 SEXP column, class, nodes = getAttrib(data, R_NamesSymbol);
 
-  for (i = 0; i  < ncol; i++) {
+  for (i = 0; i < ncol; i++) {
 
     column = VECTOR_ELT(data, i);
 
     switch(TYPEOF(column)) {
 
       case REALSXP:
-        /* dates are built on numeric variables, but are not interpretable as
-         * numbers because they are somewhat discrete instead of continuous. */
+        /* dates are numeric, but they are discrete rather than continuous. */
         if (c_is(column, "Date")) {
 
-          error("variable %s is not supported in bnlearn (type: Date)).",
-              NODE(i));
+          error("variable %s is not supported in bnlearn (type: Date).",
+              LABEL(nodes, i));
 
         }/*THEN*/
         if (c_is(column, "POSIXct")) {
 
-          error("variable %s is not supported in bnlearn (type: POSIXct)).",
-              NODE(i));
+          error("variable %s is not supported in bnlearn (type: POSIXct).",
+              LABEL(nodes, i));
 
         }/*THEN*/
 
@@ -148,8 +150,7 @@ SEXP column, class, nodes = getAttrib(data, R_NamesSymbol);
         break;
 
       case INTSXP:
-        /* the only allowed integer types are factors and ordinals, for which we
-         * know the domain. */
+        /* factors and ordinals are the only integer types allowed. */
         if (c_is(column, "ordered"))
           ordinal++;
         else if (c_is(column, "factor"))
@@ -157,30 +158,28 @@ SEXP column, class, nodes = getAttrib(data, R_NamesSymbol);
         else {
 
           error("variable %s is not supported in bnlearn (type: %s).",
-            NODE(i), type2char(TYPEOF(column)));
+            LABEL(nodes, i), type2char(TYPEOF(column)));
 
         }/*ELSE*/
 
         break;
 
       default:
-          class = getAttrib(column, R_ClassSymbol);
+        class = getAttrib(column, R_ClassSymbol);
 
-          /* in the error message, report the class instead of the type if there
-           * is one, it is more informative because many classes are just lists
-           * with class attributes. */
-          if (length(class) == 0) {
+        /* report the class instead of the type, it is more informative. */
+        if (length(class) == 0) {
 
-            error("variable %s is not supported in bnlearn (type: %s).",
-              NODE(i), type2char(TYPEOF(column)));
+          error("variable %s is not supported in bnlearn (type: %s).",
+            LABEL(nodes, i), type2char(TYPEOF(column)));
 
-          }/*THEN*/
-          else {
+        }/*THEN*/
+        else {
 
-            error("variable %s is not supported in bnlearn (class: %s).",
-              NODE(i), CHAR(STRING_ELT(class, 0)));
+          error("variable %s is not supported in bnlearn (class: %s).",
+            LABEL(nodes, i), CHAR(STRING_ELT(class, 0)));
 
-          }/*ELSE*/
+        }/*ELSE*/
 
     }/*SWITCH*/
 
@@ -207,14 +206,15 @@ SEXP column, class, nodes = getAttrib(data, R_NamesSymbol);
 
 }/*DATA_TYPE*/
 
-SEXP fitted_vs_data (SEXP fitted, SEXP data, SEXP subset) {
+/* check that the data match the node types and levels of a fitted network. */
+SEXP fitted_vs_data(SEXP fitted, SEXP data, SEXP subset) {
 
 int i = 0, j = 0, *tn = NULL, *tv = NULL;
 fitted_node_e cur_node_type = ENOFIT;
 SEXP nodes, vars, try_nodes, try_vars, temp, cur_node, cur_node_levels;
 SEXP cur_var, cur_var_levels, cur_var_class;
 
-  /* match nodes in the network and variables in the data to the active subset. */
+  /* match the nodes and the variables to the active subset. */
   PROTECT(nodes = getAttrib(fitted, R_NamesSymbol));
   PROTECT(vars = getAttrib(data, R_NamesSymbol));
   PROTECT(try_nodes = match(nodes, subset, 0));
@@ -230,7 +230,7 @@ SEXP cur_var, cur_var_levels, cur_var_class;
     cur_node_type = fitted_node_to_enum(cur_node);
 
     if (cur_node_type == ENOFIT)
-      error("unknown type for node %s.", NODE(i));
+      error("unknown type for node %s.", LABEL(subset, i));
 
     switch(TYPEOF(cur_var)) {
 
@@ -238,24 +238,23 @@ SEXP cur_var, cur_var_levels, cur_var_class;
         if ((cur_node_type != GNODE) && (cur_node_type != CGNODE) &&
             (cur_node_type != ZIHPNODE) && (cur_node_type != ZINBNODE))
           error("node %s is discrete but variable %s in the data is continuous.",
-            NODE(i), NODE(i));
+            LABEL(subset, i), LABEL(subset, i));
         break;
 
       case INTSXP:
         if ((cur_node_type != DNODE) && (cur_node_type != ONODE))
           error("node %s is continuous but variable %s in the data is discrete.",
-            NODE(i), NODE(i));
+            LABEL(subset, i), LABEL(subset, i));
 
-        /* warn if the variable is categorical and the node is ordinal or vice
-         * versa. */
+        /* warn if the variable and the node disagree on being ordinal. */
         cur_var_class = getAttrib(cur_var, R_ClassSymbol);
 
         if ((cur_node_type == DNODE) && (length(cur_var_class) == 2))
           warning("node %s is categorical but variable %s in the data is ordinal.",
-            NODE(i), NODE(i));
+            LABEL(subset, i), LABEL(subset, i));
         else if ((cur_node_type == ONODE) && (length(cur_var_class) == 1))
           warning("node %s is ordinal but variable %s in the data is categorical.",
-            NODE(i), NODE(i));
+            LABEL(subset, i), LABEL(subset, i));
 
         /* check that levels are the same. */
         cur_var_levels = getAttrib(cur_var, R_LevelsSymbol);
@@ -264,14 +263,14 @@ SEXP cur_var, cur_var_levels, cur_var_class;
 
         if (length(cur_node_levels) != length(cur_var_levels))
           error("'%s' has different number of levels in the node and in the data.",
-            NODE(i));
+            LABEL(subset, i));
 
         /* check that levels are the same. */
         for (j = 0; j < length(cur_node_levels); j++)
           if (strcmp(CHAR(STRING_ELT(cur_var_levels, j)),
                      CHAR(STRING_ELT(cur_node_levels, j))) != 0)
             error("level %d of %s is '%s' in the node and '%s' in the data.",
-              j + 1, NODE(i), CHAR(STRING_ELT(cur_node_levels, j)),
+              j + 1, LABEL(subset, i), CHAR(STRING_ELT(cur_node_levels, j)),
               CHAR(STRING_ELT(cur_var_levels, j)));
 
         break;

@@ -60,7 +60,7 @@ tryMethod = function(f, signature, definition, generic) {
       for (cl in bnlearn.classes) {
 
         setMethod("score", cl, where = .GlobalEnv,
-          function(x, data, type = NULL, ..., by.node = FALSE, debug = FALSE)
+          function(x, data, type, ..., by.node = FALSE, debug = FALSE)
             network.score(x = x, data = data, type = type, ...,
               by.node = by.node, debug = debug))
 
@@ -98,7 +98,7 @@ tryMethod = function(f, signature, definition, generic) {
       definition = function(object, Nodes) .degree(object, Nodes),
       generic = function(object, Nodes, ...) standardGeneric("degree"))
     tryMethod("score", cl,
-      definition = function(x, data, type = NULL, ..., by.node = FALSE,
+      definition = function(x, data, type, ..., by.node = FALSE,
                      debug = FALSE)
                        network.score(x = x, data = data, type = type, ...,
                          by.node = by.node, debug = debug),

@@ -5,7 +5,8 @@
 \description{
 
   The ALARM ("A Logical Alarm Reduction Mechanism") is a Bayesian network
-  designed to provide an alarm message system for patient monitoring.
+  designed to provide an alarm message system for patient monitoring. The data
+  set was generated from that network.
 
 }
 \usage{
@@ -13,7 +14,9 @@ data(alarm)
 }
 \format{
 
-  The \code{alarm} data set contains the following 37 variables:
+  The \code{alarm} data set contains 20000 observations of the following 37
+  variables. The levels of each variable are listed in their natural order; in
+  the data they are stored in alphabetical order.
   \itemize{
 
     \item \code{CVP} (\emph{central venous pressure}): a three-level factor
@@ -28,12 +31,13 @@ data(alarm)
       \code{LOW}, \code{NORMAL} and \code{HIGH}.
     \item \code{CO} (\emph{cardiac output}): a three-level factor with levels
       \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{HRBP} (\emph{heart rate / blood pressure}): a three-level
-      factor with levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
+    \item \code{HRBP} (\emph{heart rate measured by the blood pressure
+      monitor}): a three-level factor with levels \code{LOW}, \code{NORMAL} and
+      \code{HIGH}.
     \item \code{HREK} (\emph{heart rate measured by an EKG monitor}): a
       three-level factor with levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{HRSA} (\emph{heart rate / oxygen saturation}): a three-level
-      factor with levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
+    \item \code{HRSA} (\emph{heart rate measured by the oximeter}): a
+      three-level factor with levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
     \item \code{PAP} (\emph{pulmonary artery pressure}): a three-level factor
       with levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
     \item \code{SAO2} (\emph{arterial oxygen saturation}): a three-level
@@ -44,17 +48,17 @@ data(alarm)
       levels \code{ZERO}, \code{LOW}, \code{NORMAL} and \code{HIGH}.
     \item \code{ECO2} (\emph{expelled CO2}): a four-level factor with levels
       \code{ZERO}, \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{MINV} (\emph{minimum volume}): a four-level factor with levels
+    \item \code{MINV} (\emph{minute volume}): a four-level factor with levels
       \code{ZERO}, \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{MVS} (\emph{minimum volume set}): a three-level factor with
+    \item \code{MVS} (\emph{minute volume set}): a three-level factor with
       levels \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{HYP} (\emph{hypovolemia}): a two-level factor with levels
+    \item \code{HYP} (\emph{hypovolaemia}): a two-level factor with levels
       \code{TRUE} and \code{FALSE}.
     \item \code{LVF} (\emph{left ventricular failure}): a two-level factor with
       levels \code{TRUE} and \code{FALSE}.
     \item \code{APL} (\emph{anaphylaxis}): a two-level factor with levels
       \code{TRUE} and \code{FALSE}.
-    \item \code{ANES} (\emph{insufficient anesthesia/analgesia}): a two-level
+    \item \code{ANES} (\emph{insufficient anaesthesia/analgesia}): a two-level
       factor with levels \code{TRUE} and \code{FALSE}.
     \item \code{PMB} (\emph{pulmonary embolus}): a two-level factor with levels
       \code{TRUE} and \code{FALSE}.
@@ -74,7 +78,7 @@ data(alarm)
       \code{TRUE} and \code{FALSE}.
     \item \code{HR} (\emph{heart rate}): a three-level factor with levels
       \code{LOW}, \code{NORMAL} and \code{HIGH}.
-    \item \code{ERCA} (\emph{electrocauter}): a two-level factor with levels
+    \item \code{ERCA} (\emph{error cauter}): a two-level factor with levels
       \code{TRUE} and \code{FALSE}.
     \item \code{SHNT} (\emph{shunt}): a two-level factor with levels
       \code{NORMAL} and \code{HIGH}.
@@ -94,18 +98,18 @@ data(alarm)
   }
 
 }
-\source{
-
-  Beinlich I, Suermondt HJ, Chavez RM, Cooper GF (1989). "The ALARM Monitoring
-    System: A Case Study with Two Probabilistic Inference Techniques for Belief
-    Networks." \emph{Proceedings of the 2nd European Conference on Artificial
-    Intelligence in Medicine}, 247--256.
-
-}
 \note{
 
   The complete BN can be downloaded from
   \url{https://www.bnlearn.com/bnrepository/}.
+
+}
+\source{
+
+  Beinlich IA, Suermondt HJ, Chavez RM, Cooper GF (1989). "The ALARM Monitoring
+    System: A Case Study with Two Probabilistic Inference Techniques for Belief
+    Networks." \emph{Proceedings of the 2nd European Conference on Artificial
+    Intelligence in Medicine}, 247--256.
 
 }
 \examples{
@@ -120,5 +124,7 @@ modelstring = paste0("[HIST|LVF][CVP|LVV][PCWP|LVV][HYP][LVV|HYP:LVF][LVF]",
   "[ACO2|VALV][CCHL|ACO2:ANES:SAO2:TPR][HR|CCHL][CO|HR:STKV][BP|CO:TPR]")
 dag = model2network(modelstring)
 \dontrun{graphviz.plot(dag)}
+# learn the parameters of the network from the data.
+fitted = bn.fit(dag, alarm)
 }
 \keyword{datasets}

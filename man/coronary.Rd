@@ -4,7 +4,8 @@
 \title{Coronary heart disease data set}
 \description{
 
-  Probable risk factors for coronary thrombosis, comprising data from 1841 men.
+  Probable risk factors for coronary thrombosis, comprising data from 1841 men
+  employed in a car factory in Czechoslovakia.
 
 }
 \usage{
@@ -12,7 +13,8 @@ data(coronary)
 }
 \format{
 
-  The \code{coronary} data set contains the following 6 variables:
+  The \code{coronary} data set contains 1841 observations of the following 6
+  variables:
   \itemize{
 
     \item \code{Smoking} (\emph{smoking}): a two-level factor with levels
@@ -38,16 +40,15 @@ data(coronary)
 
   Reinis Z, Pokorny J, Basika V, Tiserova J, Gorican K, Horakova D, Stuchlikova
     E, Havranek T, Hrabovsky F (1981). "Prognostic Significance of the Risk
-    Profile in the Prevention of Coronary Heart Disease." \emph{Bratisl Lek
-    Listy}, \strong{76}:137--150. Published in Bratislava Medical Journal,
-    in Czech.
+    Profile in the Prevention of Coronary Heart Disease." \emph{Bratislavske
+    Lekarske Listy (Bratislava Medical Journal)}, \strong{76}:137--150. In
+    Czech.
 
   Whittaker J (1990). \emph{Graphical Models in Applied Multivariate
     Statistics}. Wiley.
 
 }
 \examples{
-
 # This is the undirected graphical model from Whittaker (1990).
 data(coronary)
 ug = empty.graph(names(coronary))
@@ -63,6 +64,7 @@ arcs(ug, check.cycles = FALSE) = matrix(
     "Pressure", "Proteins", "Proteins", "Pressure"),
   ncol = 2, byrow = TRUE,
   dimnames = list(c(), c("from", "to")))
+ug
 \dontrun{graphviz.plot(ug, shape = "ellipse")}
 }
 \keyword{datasets}

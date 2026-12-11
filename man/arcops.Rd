@@ -5,18 +5,19 @@
 \alias{reverse.arc}
 \alias{set.edge}
 \alias{drop.edge}
-\title{Drop, add or set the direction of an arc or an edge}
+\title{Drop, add, reverse or set the direction of an arc or an edge}
 \description{
 
-  Drop, add or set the direction of a directed or undirected arc (that is, an
-  edge).
+  Drop, add, reverse or set the direction of a directed or undirected arc (that
+  is, an edge).
 
 }
 \usage{
 # arc operations.
 set.arc(x, from, to, check.cycles = TRUE, check.illegal = TRUE, debug = FALSE)
 drop.arc(x, from, to, debug = FALSE)
-reverse.arc(x, from, to, check.cycles = TRUE, check.illegal = TRUE, debug = FALSE)
+reverse.arc(x, from, to, check.cycles = TRUE, check.illegal = TRUE,
+  debug = FALSE)
 
 # edge (that is, undirected arc) operations
 set.edge(x, from, to, check.cycles = TRUE, check.illegal = TRUE, debug = FALSE)
@@ -27,12 +28,14 @@ drop.edge(x, from, to, debug = FALSE)
   \item{from}{a character string, the label of a node.}
   \item{to}{a character string, the label of another node.}
   \item{check.cycles}{a boolean value. If \code{TRUE}, the graph is tested for
-    acyclicity; otherwise the graph is returned anyway.}
+    acyclicity and an error is returned if it contains directed cycles;
+    otherwise the graph is returned anyway.}
   \item{check.illegal}{a boolean value. If \code{TRUE}, arcs that break the
     parametric assumptions of \code{x}, such as those from continuous to
-    discrete nodes in conditional Gaussian networks, cause an error.}
+    discrete nodes in conditional Gaussian networks, cause an error. So do
+    undirected arcs for which either direction breaks those assumptions.}
   \item{debug}{a boolean value. If \code{TRUE}, a lot of debugging output is
-    printed; otherwise the function is completely silent.}
+    printed. Otherwise, the function is completely silent.}
 }
 \details{
 
@@ -75,7 +78,7 @@ drop.edge(x, from, to, debug = FALSE)
     \item If there is an undirected arc between \code{from} and \code{to}, no
       action is taken.
     \item If either the arc \code{from} \eqn{\rightarrow}{->} \code{to} or the
-      arc \code{to} \eqn{\rightarrow}{->} \code{from} are present, they are
+      arc \code{to} \eqn{\rightarrow}{->} \code{from} is present, it is
       replaced with the undirected arc \code{from} - \code{to}.
   }
 
@@ -90,24 +93,42 @@ drop.edge(x, from, to, debug = FALSE)
   }
 
 }
+\note{
+
+  Whitelisted arcs that are no longer in the graph and blacklisted arcs that are
+  now in the graph as a result of these operations are removed from the
+  whitelist and the blacklist stored in \code{x}.
+
+}
 \value{
 
   All functions return an updated copy of \code{x} invisibly.
 
 }
 \examples{
-dag = cpdag(model2network("[A][C][F][B|A][D|A:C][E|B:F]"))
-dag
+pdag = cpdag(model2network("[A][C][F][B|A][D|A:C][E|B:F]"))
+pdag
 
 ## use debug = TRUE to get more information.
-updated = set.arc(dag, "A", "B")
+updated = set.arc(pdag, "A", "B")
 updated
-updated = drop.arc(dag, "A", "B")
+updated = drop.arc(pdag, "A", "B")
 updated
-updated = drop.edge(dag, "A", "B")
+updated = drop.edge(pdag, "A", "B")
 updated
-updated = reverse.arc(dag, "A", "D")
+updated = reverse.arc(pdag, "A", "D")
+updated
+updated = set.edge(pdag, "A", "D")
+updated
+
+## arcs that introduce cycles are not allowed unless check.cycles = FALSE.
+dag = model2network("[A][B|A][C|B]")
+try(set.arc(dag, "C", "A"))
+updated = set.arc(dag, "C", "A", check.cycles = FALSE)
 updated
 }
+\seealso{\code{\link{arcs}}, \code{\link{node operations}},
+  \code{\link{graph utilities}},
+  \code{\link{whitelists and blacklists}}.}
 \author{Marco Scutari}
 \keyword{graphs}

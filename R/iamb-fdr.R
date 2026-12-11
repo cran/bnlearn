@@ -1,33 +1,4 @@
 
-incremental.association.fdr = function(data, cluster = NULL, whitelist,
-    blacklist, test, alpha, extra.args = list(), max.sx = ncol(data),
-    debug = FALSE) {
-
-  nodes = names(data)
-
-  # 1. [Compute Markov Blankets]
-  mb = smartSapply(cluster, as.list(nodes), ia.fdr.markov.blanket, data = data,
-         nodes = nodes, alpha = alpha, extra.args = extra.args,
-         whitelist = whitelist, blacklist = blacklist, test = test,
-         max.sx = max.sx, debug = debug)
-  names(mb) = nodes
-
-  # check markov blankets for consistency.
-  mb = bn.recovery(mb, nodes = nodes, mb = TRUE, debug = debug)
-
-  # 2. [Compute Graph Structure]
-  mb = smartSapply(cluster, as.list(nodes), neighbour, mb = mb, data = data,
-         alpha = alpha, extra.args = extra.args, whitelist = whitelist,
-         blacklist = blacklist, test = test, max.sx = max.sx, debug = debug)
-  names(mb) = nodes
-
-  # check neighbourhood sets for consistency.
-  mb = bn.recovery(mb, nodes = nodes, debug = debug)
-
-  return(mb)
-
-}#INCREMENTAL.ASSOCIATION.FDR
-
 ia.fdr.markov.blanket = function(target, data, nodes, alpha,
     extra.args = list(), whitelist, blacklist, start = character(0), test,
     max.sx = ncol(data), debug = FALSE) {
@@ -45,10 +16,10 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* learning the markov blanket of", target, ".\n")
+    cat("* learning the markov blanket of ", target, ".\n", sep = "")
 
     if (length(start) > 0)
-     cat("* initial set includes '", mb, "'.\n")
+     cat("* initial set includes '", paste(mb, collapse = " "), "'.\n", sep = "")
 
   }#THEN
 
@@ -65,7 +36,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
     if (length(mb) > max.sx) {
 
        if (debug)
-         cat("  @ limiting conditioning sets to", max.sx, "nodes.\n")
+         cat("  @ limiting conditioning sets to ", max.sx, " nodes.\n", sep = "")
 
       break
 
@@ -87,7 +58,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       }#ELSE
 
       if (debug)
-        cat("  ! ignoring nodes '", culprit, "' from now on.\n")
+        cat("  ! ignoring nodes '", paste(culprit, collapse = " "), "' from now on.\n", sep = "")
 
       # reset the state list so that no further errors are raised.
       state[[loop.counter]] = NULL
@@ -121,8 +92,8 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       cat("  * computing and sorting p-values.\n")
       sapply(names(association),
         function(x) {
-          cat("    >", x, "has p-value", association[x], "with threshold",
-            alpha / fdr.threshold[x], ".\n")
+          cat("    > ", x, " has p-value ", association[x], " with threshold ",
+            alpha / fdr.threshold[x], ".\n", sep = "")
         })
 
     }#THEN
@@ -139,7 +110,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       if (association[node] * fdr.threshold[node] > alpha) {
 
         if (debug)
-          cat("    @", node, "removed from the markov blanket.\n")
+          cat("    @ ", node, " removed from the markov blanket.\n", sep = "")
 
         mb = setdiff(mb, node)
         last.added = NULL
@@ -150,7 +121,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       else {
 
         if (debug)
-          cat("    >", node, "remains in the markov blanket.\n")
+          cat("    > ", node, " remains in the markov blanket.\n", sep = "")
 
       }#ELSE
 
@@ -171,7 +142,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       if (association[node] * fdr.threshold[node] <= alpha) {
 
         if (debug)
-         cat("    @", node, "added to the markov blanket.\n")
+         cat("    @ ", node, " added to the markov blanket.\n", sep = "")
 
         mb = c(mb, node)
         last.added = node
@@ -182,7 +153,7 @@ ia.fdr.markov.blanket = function(target, data, nodes, alpha,
       else {
 
         if (debug)
-         cat("    >", node, "not added to the markov blanket.\n")
+         cat("    > ", node, " not added to the markov blanket.\n", sep = "")
 
       }#ELSE
 
@@ -207,13 +178,13 @@ ia.detect.infinite.loop = function(mb, state, loop.counter, debug) {
 
     if (debug) {
 
-      cat("  ! recurring markov blanket configuration detected (", mb, ").\n")
+      cat("  ! recurring markov blanket configuration detected (", paste(mb, collapse = " "), ").\n", sep = "")
       cat("  ! retracing the steps of the learning process:\n")
       sapply(state[seq(loop.counter)],
         function(str) {
-          cat("    >", paste(str, collapse = " "), "\n")
+          cat("    > ", paste(str, collapse = " "), "\n", sep = "")
         })
-     cat("    >", paste(mb, collapse = " "), "\n")
+     cat("    > ", paste(mb, collapse = " "), "\n", sep = "")
 
     }#THEN
 

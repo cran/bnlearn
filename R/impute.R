@@ -1,7 +1,7 @@
 
 # missing data imputation backend.
 impute.backend = function(fitted, data, cluster = NULL, method, extra.args,
-    restrict.to = NULL, prob = FALSE, debug = FALSE) {
+    prob = FALSE, debug = FALSE) {
 
   # nothing to do if there are no observations.
   if (nrow(data) == 0)
@@ -23,7 +23,7 @@ impute.backend = function(fitted, data, cluster = NULL, method, extra.args,
 
   imputed = smartSapply(cluster, splits, function(ids) {
     fun(fitted, data = data[ids, , drop = FALSE], extra.args = extra.args,
-        restrict.to = restrict.to, prob = prob, debug = debug)
+        prob = prob, debug = debug)
   })
 
   if (!is.null(cluster)) {
@@ -47,8 +47,8 @@ impute.backend = function(fitted, data, cluster = NULL, method, extra.args,
 }#IMPUTE.BACKEND
 
 # missing data imputation with maximum likelihood predictions.
-impute.backend.parents = function(fitted, data, extra.args, restrict.to = NULL,
-    prob = FALSE, debug = FALSE) {
+impute.backend.parents = function(fitted, data, extra.args, prob = FALSE,
+    debug = FALSE) {
 
   # check the variables in topological order, to ensure parents are complete.
   for (i in topological.ordering(fitted)) {
@@ -57,19 +57,19 @@ impute.backend.parents = function(fitted, data, extra.args, restrict.to = NULL,
       cat("* checking node", i, ".\n")
 
     # if there is no missing value, nothing to do.
-    missing = is.na(data[, i])
+    unobserved = is.na(data[, i])
 
-    if (!any(missing))
+    if (!any(unobserved))
       next
 
     if (debug)
-      cat("  > found", how.many(missing), "missing value(s).\n")
+      cat("  > found", how.many(unobserved), "missing value(s).\n")
 
     # extract the data from the parents of the node.
-    predict.from = data[missing, parents(fitted, i), drop = FALSE]
+    predict.from = data[unobserved, parents(fitted, i), drop = FALSE]
 
     # call predict.backend() so that arguments are not sanitized again.
-    data[missing, i] =
+    data[unobserved, i] =
       predict.backend(fitted = fitted, node = i, data = predict.from,
         cluster = NULL, method = "parents", prob = FALSE, debug = FALSE)
 
@@ -101,29 +101,29 @@ collapse.imputation.probabilities = function(probs, node.levels) {
 
 # missing data imputation with maximum likelihood predictions.
 impute.backend.likelihood.weighting = function(fitted, data, extra.args,
-    restrict.from = NULL, restrict.to = NULL, prob = FALSE, debug = FALSE) {
+    restrict.from, restrict.to, prob = FALSE, debug = FALSE) {
 
   nodes = names(data)
   n = extra.args$n
 
   # if there is no missing value, nothing to do.
-  missing = !complete.cases(data)
+  incomplete = !complete.cases(data)
 
   # posterior probabilities of the imputed values, one vector per observation.
   if (prob)
     probs = vector("list", nrow(data))
 
-  for (j in which(missing)) {
+  for (j in which(incomplete)) {
 
     from = nodes[which(!is.na(data[j, ]))]
     to = setdiff(nodes, from)
 
     # further reduce the set of nodes to impute from, if required.
-    if (!is.null(restrict.from))
+    if (!missing(restrict.from))
       from = intersect(from, restrict.from)
 
     # further reduce the set of nodes to impute, if required.
-    if (!is.null(restrict.to)) {
+    if (!missing(restrict.to)) {
 
       to = intersect(to, restrict.to)
       if (length(to) == 0)
@@ -169,7 +169,7 @@ impute.backend.likelihood.weighting = function(fitted, data, extra.args,
     if (any(failures))
       estimates[failures] = NA
 
-    # posterior of the single discrete target, from its weighted level counts.
+    # posterior a discrete target, when there is only one.
     if (prob && (length(to) == 1) && is.factor(particles[[to]]) &&
         !failures[[to]]) {
 
@@ -204,8 +204,8 @@ impute.backend.likelihood.weighting = function(fitted, data, extra.args,
 }#IMPUTE.BACKEND.LIKELIHOOD.WEIGHTING
 
 # missing data imputation with exact inference.
-impute.backend.exact = function(fitted, data, extra.args, restrict.from = NULL,
-    restrict.to = NULL, prob = FALSE, debug = FALSE) {
+impute.backend.exact = function(fitted, data, extra.args, restrict.from,
+    restrict.to, prob = FALSE, debug = FALSE) {
 
   if (is(fitted, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet"))) {
 
@@ -225,40 +225,44 @@ impute.backend.exact = function(fitted, data, extra.args, restrict.from = NULL,
 
     stop("'bn.fit.cgnet' networks are not supported.")
 
+  }#THEN
+  else if (is(fitted, "bn.fit.zinet")) {
+
+    stop("'bn.fit.zinet' networks are not supported.")
+
   }#ELSE
 
 }#IMPUTE.BACKEND.EXACT
 
 # missing data imputation with junction trees and belief propagation.
-exact.discrete.imputation = function(fitted, data, restrict.from = NULL,
-    restrict.to = NULL, prob = FALSE, debug = FALSE) {
+exact.discrete.imputation = function(fitted, data, restrict.from,
+    restrict.to, prob = FALSE, debug = FALSE) {
 
   nodes = names(data)
 
-  # check whether gRain is loaded.
   check.and.load.package("gRain")
 
   jtree = from.bn.fit.to.grain(fitted, compile = TRUE)
 
   # for each incomplete observation...
-  missing = !complete.cases(data)
+  incomplete = !complete.cases(data)
 
   # posterior probabilities of the imputed values, one vector per observation.
   if (prob)
     probs = vector("list", nrow(data))
 
-  for (j in which(missing)) {
+  for (j in which(incomplete)) {
 
     # ... separate observed and unobserved values...
     from = nodes[which(!is.na(data[j, ]))]
     to = setdiff(nodes, from)
 
     # further reduce the set of nodes to impute from, if required.
-    if (!is.null(restrict.from))
+    if (!missing(restrict.from))
       from = intersect(from, restrict.from)
 
     # further reduce the set of nodes to impute, if required.
-    if (!is.null(restrict.to)) {
+    if (!missing(restrict.to)) {
 
       to = intersect(to, restrict.to)
       if (length(to) == 0)
@@ -290,7 +294,7 @@ exact.discrete.imputation = function(fitted, data, restrict.from = NULL,
         data[j, q$event] = imputed
 
         # posterior of the single target, reusing the MPE's joint table.
-        if (prob && !is.null(restrict.to) && (length(q$event) == 1) &&
+        if (prob && !missing(restrict.to) && (length(q$event) == 1) &&
             (q$event == restrict.to)) {
 
           posterior = attr(imputed, "prob")
@@ -326,8 +330,8 @@ exact.discrete.imputation = function(fitted, data, restrict.from = NULL,
 }#EXACT.DISCRETE.IMPUTATION
 
 # missing data imputation with closed-form Gaussian results.
-exact.gaussian.imputation = function(fitted, data, restrict.from = NULL,
-    restrict.to = NULL, prob = FALSE, debug = FALSE) {
+exact.gaussian.imputation = function(fitted, data, restrict.from,
+    restrict.to, prob = FALSE, debug = FALSE) {
 
   nodes = names(data)
 
@@ -337,21 +341,21 @@ exact.gaussian.imputation = function(fitted, data, restrict.from = NULL,
   if (anyNA(mvn$mu) || anyNA(mvn$sigma))
     return(data)
 
-  missing = !complete.cases(data)
+  incomplete = !complete.cases(data)
 
   # for each incomplete observation...
-  for (j in which(missing)) {
+  for (j in which(incomplete)) {
 
     # ... separate observed and unobserved values...
     from = nodes[which(!is.na(data[j, ]))]
     to = setdiff(nodes, from)
 
     # further reduce the set of nodes to impute from, if required.
-    if (!is.null(restrict.from))
+    if (!missing(restrict.from))
       from = intersect(from, restrict.from)
 
     # further reduce the set of nodes to impute, if required.
-    if (!is.null(restrict.to)) {
+    if (!missing(restrict.to)) {
 
       to = intersect(to, restrict.to)
       if (length(to) == 0)

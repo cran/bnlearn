@@ -1,13 +1,14 @@
 #include "../../include/rcore.h"
 #include "../tests.h"
 
+/* evaluate a user-provided, custom conditional independence test. */
 double custom_test_function(SEXP x, SEXP y, SEXP z, SEXP data, SEXP custom_fn,
     SEXP custom_args, double *pvalue) {
 
 double statistic = 0, temp_pvalue = 0;
 SEXP call, args_iterator, result;
 
-  /* allocate and populate the pairlist to be valuated. */
+  /* allocate and populate the pairlist to be evaluated. */
   PROTECT(args_iterator = call = allocLang(6));
   /* first slot, the function name. */
   SETCAR(args_iterator, custom_fn);
@@ -26,13 +27,13 @@ SEXP call, args_iterator, result;
   args_iterator = CDR(args_iterator);
   /* sixth slot, the optional arguments passed as a list. */
   SETCAR(args_iterator, custom_args);
-  /* evaluate the custom score function. */
+  /* evaluate the custom test function. */
   PROTECT(result = eval(call, R_GlobalEnv));
 
-  /* the return value must be a scalar, real number. */
+  /* the return value must be a pair of real numbers. */
   if ((TYPEOF(result) != REALSXP) || (length(result) != 2))
     error("the test for nodes %s and %s must return two scalar, real values.",
-      CHAR(STRING_ELT(x, 0)), CHAR(STRING_ELT(y, 0)));
+        CHAR(STRING_ELT(x, 0)), CHAR(STRING_ELT(y, 0)));
 
   /* the second element of the return value is a p-value. */
   temp_pvalue = REAL(result)[1];

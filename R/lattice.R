@@ -1,14 +1,14 @@
-# lattice backend for plots aimed at gaussian bayesian networks.
+# lattice backend for plots aimed at discrete bayesian networks.
 lattice.discrete.backend = function(fitted, type, xlab, ylab, main, ...) {
 
-  # check whether lattice is loaded, and try to load if it is not.
   check.and.load.package("lattice")
 
   if (type == "bar") {
 
     if (length(fitted$parents) == 0) {
 
-      p = lattice::barchart(fitted$prob, xlab = xlab, ylab = ylab, main = main,
+      p = lattice::barchart(fitted$prob, xlab = xlab, ylab = ylab,
+            main = main, ...,
             panel = function(x, y, ...) {
               lattice::panel.grid(h = 0, v = -1)
               lattice::panel.barchart(x, y, ...)
@@ -18,7 +18,7 @@ lattice.discrete.backend = function(fitted, type, xlab, ylab, main, ...) {
     else {
 
       p = lattice::barchart(fitted$prob, groups = FALSE, as.table = TRUE,
-            xlab = xlab, ylab = ylab, main = main,
+            xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, y, ...) {
               lattice::panel.grid(h = 0, v = -1)
               lattice::panel.barchart(x, y, ...)
@@ -31,7 +31,8 @@ lattice.discrete.backend = function(fitted, type, xlab, ylab, main, ...) {
 
     if (length(fitted$parents) == 0) {
 
-      p = lattice::dotplot(fitted$prob, xlab = xlab, ylab = ylab, main = main,
+      p = lattice::dotplot(fitted$prob, xlab = xlab, ylab = ylab,
+            main = main, ...,
             type = c("p", "h"),
             panel = function(x, y, ...) {
               lattice::panel.grid(h = 0, v = -1)
@@ -42,7 +43,7 @@ lattice.discrete.backend = function(fitted, type, xlab, ylab, main, ...) {
     else {
 
       p = lattice::dotplot(fitted$prob, groups = FALSE, as.table = TRUE,
-            type = c("p", "h"), xlab = xlab, ylab = ylab, main = main,
+            type = c("p", "h"), xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, y, ...) {
               lattice::panel.grid(h = 0, v = -1)
               lattice::panel.dotplot(x, y, ...)
@@ -60,7 +61,6 @@ lattice.discrete.backend = function(fitted, type, xlab, ylab, main, ...) {
 # lattice backend for plots aimed at gaussian bayesian networks.
 lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
 
-  # check whether lattice is loaded, and try to load if it is not.
   check.and.load.package("lattice")
 
   are.present = function(x, element) {
@@ -86,7 +86,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
       temp = data.frame(
         resid = unlist(lapply(fitted, "[[", "residuals" )),
         fitted = unlist(lapply(fitted, "[[", "fitted.values" )),
-        node = unlist(lapply(nodes, rep, times = nrows))
+        node = factor(unlist(lapply(nodes, rep, times = nrows)))
       )
 
     }#THEN
@@ -94,7 +94,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
 
       temp = data.frame(
         resid = unlist(lapply(fitted, "[[", "residuals" )),
-        node = unlist(lapply(nodes, rep, times = nrows))
+        node = factor(unlist(lapply(nodes, rep, times = nrows)))
       )
 
     }#ELSE
@@ -102,7 +102,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
     if (type == "qqplot") {
 
       p = lattice::qqmath(~ resid | node, data = temp,
-            xlab = xlab, ylab = ylab, main = main,
+            xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, ...) {
               lattice::panel.qqmathline(x, ...)
               lattice::panel.qqmath(x, ...)
@@ -112,19 +112,20 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
     else if (type == "hist-dens") {
 
       p = lattice::histogram(~ resid | node, data = temp,
-            xlab = xlab, ylab = ylab, main = main, type = "density",
+            xlab = xlab, ylab = ylab, main = main, type = "density", ...,
             panel = function(x, ...) {
+              # the node whose residuals are plotted in this panel.
+              node = levels(temp$node)[lattice::packet.number()]
               lattice::panel.histogram(x, ...)
               lattice::panel.mathdensity(dmath = dnorm, col = "black",
-                         args = list(mean = mean(x),
-                                  sd = fitted[[lattice::panel.number()]]$sd))
+                         args = list(mean = mean(x), sd = fitted[[node]]$sd))
             })
 
     }#THEN
     else if (type == "hist") {
 
       p = lattice::histogram( ~ resid | node, data = temp,
-            xlab = xlab, ylab = ylab, main = main)
+            xlab = xlab, ylab = ylab, main = main, ...)
 
     }#THEN
     else if (type == "fitted") {
@@ -134,7 +135,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
         stop("no fitted values present in the bn.fit object.")
 
       p = lattice::xyplot(resid ~ fitted | node, data = temp,
-            xlab = xlab, ylab = ylab, main = main,
+            xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, ...) {
               lattice::panel.xyplot(x, ...)
               lattice::panel.abline(h = 0)
@@ -155,7 +156,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
       f = formula(ifelse(is.null(fitted$configs),
             "~ residuals", "~ residuals | configs"))
       p = lattice::qqmath(f, data = fitted,
-            xlab = xlab, ylab = ylab, main = main,
+            xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, ...) {
               lattice::panel.qqmathline(x, ...)
               lattice::panel.qqmath(x, ...)
@@ -167,7 +168,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
       f = formula(ifelse(is.null(fitted$configs),
             "~ residuals", "~ residuals | configs"))
       p = lattice::histogram(f, data = fitted,
-            xlab = xlab, ylab = ylab, main = main, type = "density",
+            xlab = xlab, ylab = ylab, main = main, type = "density", ...,
             panel = function(x, ...) {
               lattice::panel.histogram(x, ...)
               lattice::panel.mathdensity(dmath = dnorm, col = "black",
@@ -180,7 +181,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
       f = formula(ifelse(is.null(fitted$configs),
             "~ residuals", "~ residuals | configs"))
       p = lattice::histogram(f, data = fitted,
-            xlab = xlab, ylab = ylab, main = main)
+            xlab = xlab, ylab = ylab, main = main, ...)
 
     }#THEN
     else if (type == "fitted") {
@@ -192,7 +193,7 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
       f = formula(ifelse(is.null(fitted$configs),
             "residuals ~ fitted.values", "residuals ~ fitted.values | configs"))
       p = lattice::xyplot(f, data = fitted,
-            xlab = xlab, ylab = ylab, main = main,
+            xlab = xlab, ylab = ylab, main = main, ...,
             panel = function(x, ...) {
               lattice::panel.xyplot(x, ...)
               lattice::panel.abline(h = 0)
@@ -211,7 +212,6 @@ lattice.gaussian.backend = function(fitted, type, xlab, ylab, main, ...) {
 lattice.cv.bwplot = function(means, labels, losses, main, xlab, ylab,
     connect = FALSE) {
 
-  # check whether lattice is loaded, and try to load if it is not.
   check.and.load.package("lattice")
 
   # check the labels of the cross-validation objects, if any.

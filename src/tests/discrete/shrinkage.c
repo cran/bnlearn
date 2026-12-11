@@ -1,6 +1,5 @@
 #include "../../include/rcore.h"
 #include "../../core/allocations.h"
-#include "../../core/covariance.matrix.h"
 #include "../tests.h"
 
 #define TRUNCATE_LAMBDA(lambda) \
@@ -11,8 +10,11 @@
     lambda = 0; \
   } while (0)
 
-/* shrinked mutual information, to be used in C code. */
-double c_shmi(int *xx, int llx, int *yy, int lly, int num, int scale) {
+static void mi_lambda(double *n, double *lambda, double target, int num,
+    int llx, int lly, int llz);
+
+/* shrinkage mutual information. */
+double c_shmi(int *xx, int llx, int *yy, int lly, int num, bool scale) {
 
 int i = 0, j = 0, k = 0, ncomplete = 0;
 double **n = NULL, *ni = NULL, *nj = NULL;
@@ -33,8 +35,7 @@ double res = 0;
 
     }/*THEN*/
 
-  /* if there are no complete data points, or if there is just a single complete
-   * observation, return independence. */
+  /* no complete observations, or just one: independence. */
   if (ncomplete <= 1)
     goto free_and_return;
 
@@ -44,16 +45,16 @@ double res = 0;
   /* switch to the probability scale and shrink the estimates. */
   for (i = 0; i < llx; i++)
     for (j = 0; j < lly; j++)
-        n[i][j] = lambda * target + (1 - lambda) * n[i][j] / ncomplete;
+      n[i][j] = lambda * target + (1 - lambda) * n[i][j] / ncomplete;
 
   /* compute the marginals. */
   for (i = 0; i < llx; i++)
     for (j = 0; j < lly; j++) {
 
-    ni[i] += n[i][j];
-    nj[j] += n[i][j];
+      ni[i] += n[i][j];
+      nj[j] += n[i][j];
 
-  }/*FOR*/
+    }/*FOR*/
 
   /* compute the mutual information from the joint and marginal frequencies. */
   for (i = 0; i < llx; i++)
@@ -74,9 +75,9 @@ free_and_return:
 
 }/*C_SHMI*/
 
-/* shrinked conditional mutual information, to be used in C code. */
+/* shrinkage conditional mutual information. */
 double c_shcmi(int *xx, int llx, int *yy, int lly, int *zz, int llz,
-    int num, double *df, int scale) {
+    int num, double *df, bool scale) {
 
 int i = 0, j = 0, k = 0, ncomplete = 0;
 double ***n = NULL, **ni = NULL, **nj = NULL, *nk = NULL;
@@ -94,15 +95,15 @@ double res = 0;
 
   /* compute the joint frequency of x, y, and z. */
   for (k = 0; k < num; k++)
-    if ((xx[k] != NA_INTEGER) && (yy[k] != NA_INTEGER) && (zz[k] != NA_INTEGER)) {
+    if ((xx[k] != NA_INTEGER) && (yy[k] != NA_INTEGER) &&
+        (zz[k] != NA_INTEGER)) {
 
       n[xx[k] - 1][yy[k] - 1][zz[k] - 1]++;
       ncomplete++;
 
     }/*THEN*/
 
-  /* if there are no complete data points, or if there is just a single complete
-   * observation, return independence. */
+  /* no complete observations, or just one: independence. */
   if (ncomplete <= 1)
     goto free_and_return;
 
@@ -128,8 +129,7 @@ double res = 0;
 
   for (k = 0; k < llz; k++) {
 
-    /* check each level of the conditioning variable to avoid (again)
-     * "divide by zero" errors. */
+    /* check each conditioning level, to avoid dividing by zero. */
     if (nk[k] == 0)
       continue;
 
@@ -138,7 +138,8 @@ double res = 0;
       for (i = 0; i < llx; i++) {
 
         if (n[i][j][k] > 0)
-          res += n[i][j][k] * log( (n[i][j][k] * nk[k]) / (ni[i][k] * nj[j][k]) );
+          res += n[i][j][k] *
+                   log((n[i][j][k] * nk[k]) / (ni[i][k] * nj[j][k]));
 
       }/*FOR*/
 
@@ -161,13 +162,12 @@ free_and_return:
 }/*C_SHCMI*/
 
 /* compute the shrinkage intensity lambda for the mutual information. */
-void mi_lambda(double *n, double *lambda, double target, int num, int llx,
-    int lly, int llz) {
+static void mi_lambda(double *n, double *lambda, double target, int num,
+    int llx, int lly, int llz) {
 
 double lden = 0, lnum = 0, temp = 0;
 
-  /* compute the numerator and the denominator of the shrinkage intensity;
-   * if the third dimension is a NULL pointer it's a 2-dimensional table. */
+  /* compute the shrinkage intensity (for 2-dimensional tables, without z). */
   if (llz == 0) {
 
     for (int i = 0; i < llx; i++)
@@ -192,11 +192,11 @@ double lden = 0, lnum = 0, temp = 0;
           temp = target - ((double ***)n)[i][j][k] / (double)(num);
           lden += temp * temp;
 
-      }/*FOR*/
+        }/*FOR*/
 
   }/*ELSE*/
 
-   /* compute the shrinkage intensity (avoiding "divide by zero" errors). */
+  /* compute the shrinkage intensity (avoiding "divide by zero" errors). */
   if (lden == 0)
     *lambda = 1;
   else

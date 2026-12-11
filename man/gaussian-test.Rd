@@ -12,7 +12,8 @@ data(gaussian.test)
 }
 \format{
 
-  The \code{gaussian.test} data set contains seven normal (Gaussian) variables.
+  The \code{gaussian.test} data set contains 5000 observations of 7 normal
+  (Gaussian) variables, labelled from \code{A} to \code{G}.
 
 }
 \note{

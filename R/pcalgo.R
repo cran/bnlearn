@@ -10,12 +10,11 @@ pc.stable.backend = function(data, cluster = NULL, whitelist, blacklist, test,
     apply(skeleton, 1, function(x) list(arc = x, max.adjacent = nnodes - 1))
   nbr.size = rep(nnodes - 1, length(node.pairs))
 
-  # set the size of the largest conditioning set using either the given limit
-  # or the number of variables in the data, whichever is lower.
+  # set the size of the largest conditioning set.
   max.dsep.size = min(max.sx, length(nodes) - 2)
 
   if (debug && max.dsep.size < length(nodes) - 2)
-    cat("@ limiting conditioning sets to", max.dsep.size, "nodes.\n")
+    cat("@ limiting conditioning sets to ", max.dsep.size, " nodes.\n", sep = "")
 
   # find out which nodes are adjacent.
   for (dsep.size in seq(from = 0, to = max.dsep.size)) {
@@ -98,9 +97,9 @@ pc.heuristic = function(pair, data, alpha, extra.args = list(), whitelist,
   if (debug) {
 
     cat("----------------------------------------------------------------\n")
-    cat("* investigating", arc[1], "-", arc[2] ,
-        ", d-separating sets of size", dsep.size, ".\n")
-    cat("  > neighbours of", arc[1], ":", nbr1, "\n")
+    cat("* investigating ", arc[1], " - ", arc[2],
+        ", d-separating sets of size ", dsep.size, ".\n", sep = "")
+    cat("  > neighbours of ", arc[1], ": ", paste(nbr1, collapse = " "), "\n", sep = "")
 
   }#THEN
 
@@ -117,14 +116,14 @@ pc.heuristic = function(pair, data, alpha, extra.args = list(), whitelist,
   }#THEN
 
   if (debug)
-    cat("  > neighbours of", arc[2], ":", nbr2, "\n")
+    cat("  > neighbours of ", arc[2], ": ", paste(nbr2, collapse = " "), "\n", sep = "")
 
   # there are cases in which checking the neighbours of the second endpoint
   # is redundant:
   #   * if d-separating set is the empty set, because marginal tests are
   #       symmetric;
   #   * if the d-separating sets are of size 1 (just single nodes), then it is
-  #       trivial not test them again when the same node is adjacent to both
+  #       trivial not to test them again when the same node is adjacent to both
   #       endpoints;
   #   * if nbr1 and nbr2 are identical, and thus produce the same set of tests.
   if (dsep.size == 1)

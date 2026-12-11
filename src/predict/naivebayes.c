@@ -4,9 +4,9 @@
 #include "../core/math.functions.h"
 #include "../core/sampling.h"
 #include "../fitted/fitted.h"
-#include "../math/linear.algebra.h"
+#include "predict.h"
 
-/* predict new observations from a naive or tree-augmented naive bayes model. */
+/* predict new observations from a (tree-augmented) naive Bayes model. */
 void c_naivepred(tabular dt, fitted_bn bn, int tr_id, int tr_nlvl, double *pr,
     int *map, int *res, double *pt, bool include_prob, bool debugging) {
 
@@ -15,7 +15,7 @@ int *iscratch = NULL, *maxima = NULL;
 double *cpt = NULL, *scratch = NULL, *buf = NULL;
 bool incomplete_observation = FALSE;
 
-  /* allocate the scratch space used to compute posterior probabilities. */
+  /* allocate the posterior probabilities. */
   scratch = Calloc1D(tr_nlvl, sizeof(double));
   buf = Calloc1D(tr_nlvl, sizeof(double));
 
@@ -43,101 +43,109 @@ bool incomplete_observation = FALSE;
 
         /* (... mark the observation...) */
         incomplete_observation = TRUE;
-        /* (... nuke the class probabilities...) */
+        /* (... and nuke the class probabilities.) */
         for (int k = 0; k < tr_nlvl; k++)
           scratch[k] = NA_REAL;
-        /* (... and skip all processing.)*/
-        goto wrap_up;
+        break;
 
       }/*THEN*/
 
     }/*FOR*/
 
-    /* ... reset the scratch space and the indexes array... */
-    for (int k = 0; k < tr_nlvl; k++) {
+    /* compute the log-posterior of each class, unless the observation is
+     * incomplete. */
+    if (!incomplete_observation) {
 
-      scratch[k] = log(pr[k]);
-      iscratch[k] = k + 1;
+      /* ... reset the scratch space and the indexes array... */
+      for (int k = 0; k < tr_nlvl; k++) {
 
-    }/*FOR*/
+        scratch[k] = (pr[k] > 0) ? log(pr[k]) : R_NegInf;
+        iscratch[k] = k + 1;
 
-    /* ... and for each conditional probability table... */
-    for (int j = 0; j < bn.nnodes; j++) {
+      }/*FOR*/
 
-      /* ... skip the training variable... */
-      if (j == tr_id)
-        continue;
+      /* ... and for each conditional probability table... */
+      for (int j = 0; j < bn.nnodes; j++) {
 
-      cpt = bn.ldists[j].d.cpt;
-      cur_nlvl = bn.ldists[j].d.dims[0];
+        /* ... skip the training variable... */
+        if (j == tr_id)
+          continue;
 
-      /* ... (this is the root node of the Chow-Liu tree, or any node in a naive
-       * Bayes model) ... */
-      if (bn.ldists[j].nparents == 1) {
+        cpt = bn.ldists[j].d.cpt;
+        cur_nlvl = bn.ldists[j].d.dims[0];
 
-        /* ... and for each row of the conditional probability table... */
-        for (int k = 0; k < tr_nlvl; k++) {
+        /* ... (the Chow-Liu tree root, or any node in naive Bayes)... */
+        if (bn.ldists[j].nparents == 1) {
 
-          if (debugging) {
+          /* ... and for each row of the conditional probability table... */
+          for (int k = 0; k < tr_nlvl; k++) {
 
-            Rprintf("  > node %s: picking cell %d (%d, %d) from the CPT (p = %lf).\n",
-              bn.labels[j], CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl),
-              dt.dcol[map[j]][i], k + 1,
-              cpt[CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl)]);
+            /* classes with zero prior probability have zero posterior. */
+            if (pr[k] == 0)
+              continue;
 
-          }/*THEN*/
+            if (debugging) {
 
-          /* ... update the posterior probability. */
-          scratch[k] +=
-            log(cpt[CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl)]);
+              Rprintf("  > node %s: picking cell %d (%d, %d) from the CPT (p = %lf).\n",
+                bn.labels[j], CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl),
+                dt.dcol[map[j]][i], k + 1,
+                cpt[CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl)]);
 
-        }/*FOR*/
+            }/*THEN*/
 
-      }/*THEN*/
-      else {
+            /* ... update the posterior probability. */
+            scratch[k] +=
+              log(cpt[CMC(dt.dcol[map[j]][i] - 1, k, cur_nlvl)]);
 
-        int pr_id = (bn.ldists[j].parents[0] == tr_id) ?
-                     bn.ldists[j].parents[1] : bn.ldists[j].parents[0];
+          }/*FOR*/
 
-        /* ... and for each row of the conditional probability table... */
-        for (int k = 0; k < tr_nlvl; k++) {
+        }/*THEN*/
+        else {
 
-          /* (the first dimension corresponds to the current node [X], the second
-           * to the training node [Y], the third to the only parent of the current
-           * node [Z]; CMC coordinates are computed as X + Y * NX + Z * NX * NY. */
-          idx = (dt.dcol[map[j]][i] - 1) + k * cur_nlvl +
-                  (dt.dcol[map[pr_id]][i] - 1) * cur_nlvl * tr_nlvl;
+          int pr_id = (bn.ldists[j].parents[0] == tr_id) ?
+                       bn.ldists[j].parents[1] : bn.ldists[j].parents[0];
 
-          if (debugging) {
+          /* ... and for each row of the conditional probability table... */
+          for (int k = 0; k < tr_nlvl; k++) {
 
-            Rprintf("  > node %s: picking cell %d (%d, %d, %d) from the CPT (p = %lf).\n",
-              bn.labels[j], idx, dt.dcol[map[j]][i], k + 1,
-              dt.dcol[map[pr_id]][i], cpt[idx]);
+            /* classes with zero prior probability have zero posterior. */
+            if (pr[k] == 0)
+              continue;
 
-          }/*THEN*/
+            /* dimensions: current node X, training node Y and parent Z, with
+             * coordinates X + Y * NX + Z * NX * NY. */
+            idx = (dt.dcol[map[j]][i] - 1) + k * cur_nlvl +
+                    (dt.dcol[map[pr_id]][i] - 1) * cur_nlvl * tr_nlvl;
 
-          /* ... update the posterior probability. */
-          scratch[k] += log(cpt[idx]);
+            if (debugging) {
 
-        }/*FOR*/
+              Rprintf("  > node %s: picking cell %d (%d, %d, %d) from the CPT (p = %lf).\n",
+                bn.labels[j], idx, dt.dcol[map[j]][i], k + 1,
+                dt.dcol[map[pr_id]][i], cpt[idx]);
 
-      }/*ELSE*/
+            }/*THEN*/
 
-    }/*FOR*/
+            /* ... update the posterior probability. */
+            scratch[k] += log(cpt[idx]);
 
-    /* find out the mode(s). */
-    nmax = all_max(scratch, tr_nlvl, maxima, iscratch, buf);
+          }/*FOR*/
 
-wrap_up:
+        }/*ELSE*/
 
-    /* compute the posterior probabilities on the right scale, to attach them
-     * to the return value. */
+      }/*FOR*/
+
+      /* find out the mode(s). */
+      nmax = all_max(scratch, tr_nlvl, maxima, iscratch, buf);
+
+    }/*THEN*/
+
+    /* compute the posterior probabilities for the return value. */
     if (include_prob) {
 
       /* copy the log-probabilities from scratch. */
       memcpy(pt + i * tr_nlvl, scratch, tr_nlvl * sizeof(double));
 
-      if (!incomplete_observation) {
+      if (!incomplete_observation && (nmax > 0)) {
 
         double sum = 0;
 
@@ -161,7 +169,7 @@ wrap_up:
       res[i] = NA_INTEGER;
 
       if (debugging)
-        Rprintf(" > prediction for observation %d is NA because at least one predictor is NA.\n", i + 1);
+        Rprintf("  > prediction for observation %d is NA because at least one predictor is NA.\n", i + 1);
 
     }/*THEN*/
     else if (nmax == 0) {

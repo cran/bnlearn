@@ -8,8 +8,8 @@
 #include "loglikelihood.h"
 
 /* log-likelihood of individual observations for a zero-inflated network. */
-void bysample_zeroinflated_loglikelihood(fitted_bn bn, tabular dt, double *loglik,
-    bool robust, bool debugging) {
+void bysample_zeroinflated_loglikelihood(fitted_bn bn, tabular dt,
+    double *loglik, bool robust, bool debugging) {
 
 int *pars = NULL, npars = 0;
 double *obs = NULL, *scratch1 = NULL, *scratch2 = NULL;
@@ -17,8 +17,7 @@ tabular sub = { 0 };
 
   /* allocate a second data set for storing the parents. */
   sub = empty_tabular(dt.m.nobs, 0, dt.m.ncols);
-  /* allocate the scratch space for zero-inflation probability and parameter
-   * values for each observation. */
+  /* allocate the zero-inflation probabilities and the parameters. */
   scratch1 = Calloc1D(dt.m.nobs, sizeof(double));
   scratch2 = Calloc1D(dt.m.nobs, sizeof(double));
 
@@ -37,7 +36,7 @@ tabular sub = { 0 };
     pars = bn.ldists[i].parents;
     npars = bn.ldists[i].nparents;
 
-    /* prepare the current subset. */
+    /* ... extract the parents... */
     tabular_subset_columns(&dt, &sub, pars, npars);
 
     if (bn.node_types[i] == ZIHPNODE) {
@@ -49,52 +48,47 @@ tabular sub = { 0 };
       zihp_coefs_to_params(zinf_prob, bn.ldists[i].zihp.inflation,
           intensity, bn.ldists[i].zihp.intensity, sub);
 
-      /* corner case: at dispersion exactly zero the rising factorial and the
-       * confluent hypergeometric function are individually singular, but the
-       * hyper-Poisson has a well-defined limit -- a shifted Poisson,
-       * X - 1 ~ Poisson(intensity), with no mass at zero (which then comes only
-       * from the zero-inflation component); this matches the sampler in
-       * rhypois(). For any dispersion > 0, dhypois() below is finite and
-       * already tends to this same limit (via the log-gamma rising factorial),
-       * so no special case is needed there. */
+      /* at dispersion zero the hyper-Poisson is X - 1 ~ Poisson(intensity). */
       if (dispersion == 0) {
 
-        for (int j = 0; j < dt.m.nobs; j++)
+        for (int j = 0; j < dt.m.nobs; j++) {
+
           if (obs[j] == 0)
             loglik[j] += log(zinf_prob[j]);
           else
             loglik[j] += log(1 - zinf_prob[j]) +
                            dpois(obs[j] - 1, intensity[j], TRUE);
 
-        continue;
+        }/*FOR*/
 
       }/*THEN*/
+      else {
 
-      /* ... and use them together with the dispersion to compute the
-       * log-likelihood. */
-      for (int j = 0; j < dt.m.nobs; j++) {
+        /* ... and compute the log-likelihood with the dispersion. */
+        for (int j = 0; j < dt.m.nobs; j++) {
 
-        if (obs[j] == 0)
-          loglik[j] += log(zinf_prob[j] + (1 - zinf_prob[j]) *
-                         dhypois(obs[j], intensity[j], dispersion, FALSE));
-        else
-          loglik[j] += log(1 - zinf_prob[j]) +
-                         dhypois(obs[j], intensity[j], dispersion, TRUE);
+          if (obs[j] == 0)
+            loglik[j] += log(zinf_prob[j] + (1 - zinf_prob[j]) *
+                           dhypois(obs[j], intensity[j], dispersion, FALSE));
+          else
+            loglik[j] += log(1 - zinf_prob[j]) +
+                           dhypois(obs[j], intensity[j], dispersion, TRUE);
 
-      }/*FOR*/
+        }/*FOR*/
+
+      }/*ELSE*/
 
     }/*THEN*/
     else if (bn.node_types[i] == ZINBNODE) {
 
-      double *zinf_prob = scratch1, *succ_prob = scratch2, fail_num = 0;
-      fail_num = bn.ldists[i].zinb.failures;
+      double *zinf_prob = scratch1, *succ_prob = scratch2;
+      double fail_num = bn.ldists[i].zinb.failures;
 
       /* translate the regression coefficients into canonical parameters. */
       zinb_coefs_to_params(zinf_prob, bn.ldists[i].zinb.inflation,
           succ_prob, bn.ldists[i].zinb.prsucc, sub);
 
-      /* ... and use them together with the number of failures to compute the
-       * log-likelihood. */
+      /* ... and compute the log-likelihood with the number of failures. */
       for (int j = 0; j < dt.m.nobs; j++) {
 
         if (obs[j] == 0)
@@ -117,71 +111,51 @@ tabular sub = { 0 };
 }/*BYSAMPLE_ZEROINFLATED_LOGLIKELIHOOD*/
 
 /* log-likelihood of a whole sample for a zero-inflated network. */
-double data_zeroinflated_loglikelihood(fitted_bn bn, tabular dt, double *scratch,
-    bool propagate, bool debugging) {
+double data_zeroinflated_loglikelihood(fitted_bn bn, tabular dt,
+    double *scratch, bool propagate, bool debugging) {
 
 int ncomplete = 0, *pars = NULL, npars = 0;
 double loglik = 0, node_loglik = 0;
-double *obs = NULL, *coefs = NULL, *scratch1 = NULL, *scratch2 = NULL;
-bool early_return = FALSE;
+double *obs = NULL, *scratch2 = NULL;
 tabular sub = { 0 };
 
-  /* if the data contain missing values for the nodes we are considering, and
-   * we propagate them, the log-likelihood is necessarily NA. */
+  /* missing values are propagated, so the log-likelihood is NA. */
   if (propagate && check_locally_incomplete_data(bn, dt.m, debugging))
     return NA_REAL;
 
-  /* if any of the coefficients of the nodes we are considering is NA, or the
-   * standard error is NA, then the log-likelihood is NA. */
+  /* NA coefficients or dispersions make the log-likelihood NA. */
   for (int i = 0; i < bn.nnodes; i++) {
 
     if (!dt.m.flag[i].fixed)
       continue;
 
+    /* the dispersion (or failures) and all the coefficients must be
+     * available. */
+    bool unidentifiable = FALSE;
+
     if (bn.node_types[i] == ZIHPNODE) {
 
-      if (ISNAN(bn.ldists[i].zihp.dispersion)) {
+      unidentifiable = ISNAN(bn.ldists[i].zihp.dispersion);
+      for (int j = 0; (j < bn.ldists[i].zihp.ncoefs) && !unidentifiable; j++)
+        unidentifiable = ISNAN(bn.ldists[i].zihp.inflation[j]) ||
+                         ISNAN(bn.ldists[i].zihp.intensity[j]);
 
-        early_return = TRUE;
-        goto unidentifiable_model;
-
-      }/*THEN*/
-
-      for (int j = 0; j < bn.ldists[i].zihp.ncoefs; j++)
-        if (ISNAN(bn.ldists[i].zihp.inflation[j]) ||
-            ISNAN(bn.ldists[i].zihp.intensity[j])) {
-
-          early_return = TRUE;
-          goto unidentifiable_model;
-
-        }/*THEN*/
     }/*THEN*/
     else if (bn.node_types[i] == ZINBNODE) {
 
-      if (ISNAN(bn.ldists[i].zinb.failures)) {
-
-        early_return = TRUE;
-        goto unidentifiable_model;
-
-      }/*THEN*/
-
-      for (int j = 0; j < bn.ldists[i].zinb.ncoefs; j++)
-        if (ISNAN(bn.ldists[i].zinb.inflation[j]) ||
-            ISNAN(bn.ldists[i].zinb.prsucc[j])) {
-
-          early_return = TRUE;
-          goto unidentifiable_model;
-
-        }/*THEN*/
+      unidentifiable = ISNAN(bn.ldists[i].zinb.failures);
+      for (int j = 0; (j < bn.ldists[i].zinb.ncoefs) && !unidentifiable; j++)
+        unidentifiable = ISNAN(bn.ldists[i].zinb.inflation[j]) ||
+                         ISNAN(bn.ldists[i].zinb.prsucc[j]);
 
     }/*THEN*/
 
-unidentifiable_model:
-    if (early_return) {
+    if (unidentifiable) {
 
       if (debugging)
         Rprintf("* unidentifiable model in node %s, the log-likelihood is NA.\n",
-            bn.labels[i]);
+          bn.labels[i]);
+
       return NA_REAL;
 
     }/*THEN*/
@@ -190,9 +164,7 @@ unidentifiable_model:
 
   /* allocate a second data set for storing the parents. */
   sub = empty_tabular(dt.m.nobs, 0, dt.m.ncols);
-  /* allocate the scratch space for zero-inflation probability and parameter
-   * values for each observation. */
-  scratch1 = Calloc1D(dt.m.nobs, sizeof(double));
+  /* allocate the parameters of the count distributions. */
   scratch2 = Calloc1D(dt.m.nobs, sizeof(double));
 
   /* for each node... */
@@ -214,21 +186,19 @@ unidentifiable_model:
     pars = bn.ldists[i].parents;
     npars = bn.ldists[i].nparents;
 
-    /* prepare the current subset. */
+    /* ... extract the parents... */
     tabular_subset_columns(&dt, &sub, pars, npars);
 
     if (bn.node_types[i] == ZIHPNODE) {
 
-      double *zinf_prob = scratch1, *intensity = scratch2;
+      double *zinf_prob = scratch, *intensity = scratch2;
       double dispersion = bn.ldists[i].zihp.dispersion;
 
       /* translate the regression coefficients into canonical parameters... */
       zihp_coefs_to_params(zinf_prob, bn.ldists[i].zihp.inflation,
           intensity, bn.ldists[i].zihp.intensity, sub);
 
-      /* corner case: shifted Poisson at dispersion exactly zero, consistent
-       * with the by-sample log-likelihood and the sampler in rhypois(); for any
-       * dispersion > 0 dhypois() below is finite and tends to this limit. */
+      /* corner case: shifted Poisson, the limit of dhypois() at zero. */
       if (dispersion == 0) {
 
         for (int j = 0; j < dt.m.nobs; j++) {
@@ -249,12 +219,10 @@ unidentifiable_model:
       }/*THEN*/
       else {
 
-        /* ... and use them together with the dispersion to compute the
-         * log-likelihood. */
+        /* ... and compute the log-likelihood with the dispersion. */
         for (int j = 0; j < dt.m.nobs; j++) {
 
-          if (ISNAN(obs[j]) || ISNAN(zinf_prob[j]) || ISNAN(intensity[j]) ||
-              ISNAN(dispersion))
+          if (ISNAN(obs[j]) || ISNAN(zinf_prob[j]) || ISNAN(intensity[j]))
             continue;
 
           if (obs[j] == 0)
@@ -273,19 +241,17 @@ unidentifiable_model:
     }/*THEN*/
     else if (bn.node_types[i] == ZINBNODE) {
 
-      double *zinf_prob = scratch1, *succ_prob = scratch2;
+      double *zinf_prob = scratch, *succ_prob = scratch2;
       double fail_num = bn.ldists[i].zinb.failures;
 
       /* translate the regression coefficients into canonical parameters. */
       zinb_coefs_to_params(zinf_prob, bn.ldists[i].zinb.inflation,
           succ_prob, bn.ldists[i].zinb.prsucc, sub);
 
-      /* ... and use them together with the number of failures to compute the
-       * log-likelihood. */
+      /* ... and compute the log-likelihood with the number of failures. */
       for (int j = 0; j < dt.m.nobs; j++) {
 
-        if (ISNAN(obs[j]) || ISNAN(zinf_prob[j]) || ISNAN(succ_prob[j]) ||
-            ISNAN(fail_num))
+        if (ISNAN(obs[j]) || ISNAN(zinf_prob[j]) || ISNAN(succ_prob[j]))
           continue;
 
         if (obs[j] == 0)
@@ -301,9 +267,7 @@ unidentifiable_model:
 
     }/*THEN*/
 
-    /* scale the likelihood to compensate for any missing values (which will
-     * not be propagated as a result), or return -Inf if there are no
-     * locally-complete observations. */
+    /* rescale for missing values (NA if none is complete). */
     if (ncomplete == 0)
       node_loglik = NA_REAL;
     else if (ncomplete < dt.m.nobs)
@@ -326,7 +290,6 @@ unidentifiable_model:
   }/*FOR*/
 
   FreeTAB(sub);
-  Free1D(scratch1);
   Free1D(scratch2);
 
   return loglik;

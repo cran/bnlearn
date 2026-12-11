@@ -11,7 +11,7 @@ check.label = function(arg, choices, labels, argname, see) {
   # concatenate valid values, optionally with labels.
   if (missing(labels)) {
 
-    choices = paste(paste('"', choices, '"', sep = ""), collapse = ", ")
+    choices = sQuote(choices)
 
   }#THEN
   else {
@@ -44,23 +44,60 @@ check.label = function(arg, choices, labels, argname, see) {
 # warn about unused arguments and remove them.
 check.unused.args = function(dots, used.args) {
 
-  if (is(dots, "list"))
+  if (is(dots, "list")) {
+
     args = names(dots)
-  else
+
+    # optional arguments can only be matched by name.
+    if ((length(dots) > 0) &&
+        (is.null(args) || any(is.na(args)) || any(args == "")))
+      stop("optional arguments must be named.")
+    if (anyDuplicated(args))
+      stop("duplicated optional argument(s): ",
+        sQuote(unique(args[duplicated(args)])), ".")
+
+  }#THEN
+  else {
+
     args = dots
 
-  unused = args %!in% used.args
+  }#ELSE
+
+  unused = args %notin% used.args
 
   if (any(unused))
-    warning("unused argument(s):", paste0(" '", args[unused], "'"), ".")
+    warning("unused argument(s): ", sQuote(args[unused]), ".")
 
   # remove unused args to avoid problems later on (like conflicts in partial
   # name matching).
-  dots = dots[used.args]
+  if (is(dots, "list"))
+    dots = dots[intersect(args, used.args)]
+  else
+    dots = dots[used.args]
 
   return(dots)
 
 }#CHECK.UNUSED.ARGS
+
+# check that a list of optional arguments has unique, non-empty names.
+check.args.list = function(args, argname) {
+
+  if (!is.list(args))
+    stop(argname, " must be a list of named arguments.")
+
+  if (length(args) > 0) {
+
+    labels = names(args)
+
+    if (is.null(labels) || any(is.na(labels)) || any(labels == "") ||
+        anyDuplicated(labels))
+      stop(argname, " must be a list of named arguments.")
+
+  }#THEN
+
+  return(args)
+
+}#CHECK.ARGS.LIST
 
 # check whether a package is loaded.
 check.and.load.package = function(pkg) {

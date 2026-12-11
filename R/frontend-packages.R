@@ -46,7 +46,6 @@ as.lm = function(x, ...) {
 # convert a "bn.fit" object from bnlearn into a "grain" object.
 as.grain.bn.fit = function(x) {
 
-  # check whether gRain is loaded.
   check.and.load.package("gRain")
 
   check.fit(x)
@@ -63,8 +62,8 @@ as.grain.bn.fit = function(x) {
 # convert a "grain" object from gRain into a "bn.fit" object.
 as.bn.fit.grain = function(x, including.evidence = FALSE, ...) {
 
-  # check whether gRain is loaded.
   check.and.load.package("gRain")
+
   # check the evidence argument.
   check.logical(including.evidence)
 
@@ -83,7 +82,6 @@ as.bn.fit.grain = function(x, including.evidence = FALSE, ...) {
 # convert a "grain" object from gRain into a "bn" object.
 as.bn.grain = function(x, ...) {
 
-  # check whether gRain is loaded.
   check.and.load.package("gRain")
 
   if (!is(x, "grain"))
@@ -98,7 +96,6 @@ as.bn.grain = function(x, ...) {
 # convert a "bn" or "bn.fit" object into a "graphNEL" object.
 as.graphNEL.bn = function(x) {
 
-  # check whether graph is loaded.
   check.and.load.package("graph")
 
   check.bn.or.fit(x)
@@ -126,9 +123,7 @@ as.graphNEL.bn.fit = as.graphNEL.bn
 # convert a "bn" or "bn.fit" object into a "graphAM" object.
 as.graphAM.bn = function(x) {
 
-  # check whether graph is loaded.
-  if (!requireNamespace("graph"))
-    stop("this function requires the graph package.")
+  check.and.load.package("graph")
 
   check.bn.or.fit(x)
 
@@ -154,16 +149,18 @@ as.graphAM.bn.fit = as.graphAM.bn
 # convert a "graphAM" object into a "bn" object.
 as.bn.graphAM = function(x, ..., check.cycles = TRUE) {
 
-  # check whether graph is loaded.
   check.and.load.package("graph")
+
   # warn about unused arguments.
   check.unused.args(list(...), character(0))
+  check.logical(check.cycles)
 
   adjMat = x@adjMat
-  if (is(adjMat, "double"))
+  if (is.double(adjMat))
     storage.mode(adjMat) = "integer"
   nodes = colnames(adjMat)
-  arcs = amat2arcs(adjMat, nodes)
+  # nodes cannot be linked to themselves.
+  arcs = check.arcs(amat2arcs(adjMat, nodes), nodes = nodes)
 
   # check whether the graph contains directed cycles.
   if (check.cycles)
@@ -181,13 +178,15 @@ as.bn.graphAM = function(x, ..., check.cycles = TRUE) {
 # convert a "graphNEL" object into a "bn" object.
 as.bn.graphNEL = function(x, ..., check.cycles = TRUE) {
 
-  # check whether graph is loaded.
   check.and.load.package("graph")
+
   # warn about unused arguments.
   check.unused.args(list(...), character(0))
+  check.logical(check.cycles)
 
   nodes = x@nodes
-  arcs = alist2arcs(graph::edges(x))
+  # nodes cannot be linked to themselves.
+  arcs = check.arcs(alist2arcs(graph::edges(x)), nodes = nodes)
 
   # check whether the graph contains directed cycles.
   if (check.cycles)
@@ -212,8 +211,8 @@ as.bn.pcAlgo = function(x, ..., check.cycles = TRUE) {
 # convert a "bn" object into an "igraph" object.
 as.igraph.bn = function(x, ...) {
 
-  # check whether igraph is loaded.
   check.and.load.package("igraph")
+
   # warn about unused arguments.
   check.unused.args(list(...), character(0))
 
@@ -240,23 +239,45 @@ as.igraph.bn = function(x, ...) {
 
 as.igraph.bn.fit = as.igraph.bn
 
+# objects from other packages are handled by igraph.
+as.igraph.default = function(x, ...) {
+
+  check.and.load.package("igraph")
+
+  return(do.call(igraph::as.igraph, list(x, ...),
+           envir = asNamespace("igraph")))
+
+}#AS.IGRAPH.DEFAULT
+
 # convert an "igraph" object into a "bn" object.
 as.bn.igraph = function(x, ..., check.cycles = TRUE) {
 
-  # check whether igraph is loaded.
   check.and.load.package("igraph")
+
   # warn about unused arguments.
   check.unused.args(list(...), character(0))
+  check.logical(check.cycles)
 
-  nodes = attr(igraph::V(x), "names")
+  # the node labels are the vertex names.
+  nodes = igraph::vertex_attr(x, "name")
+  if (is.null(nodes))
+    stop("the vertices of the igraph object have no names.")
+  nodes = as.character(nodes)
+  res = empty.graph(nodes)
+
   arcs = igraph::as_edgelist(x, names = TRUE)
+  storage.mode(arcs) = "character"
+  # the edges of an undirected graph are undirected arcs.
+  if (!igraph::is_directed(x))
+    arcs = rbind(arcs, arcs[, 2:1, drop = FALSE])
+  # nodes cannot be linked to themselves.
+  arcs = check.arcs(arcs, nodes = nodes)
 
   # check whether the graph contains directed cycles.
   if (check.cycles)
     if (!is.acyclic(nodes = nodes, arcs = arcs, debug = FALSE, directed = TRUE))
       stop("the igraph object contains directed cycles.")
 
-  res = empty.graph(nodes)
   res$arcs = arcs
   res$nodes = cache.structure(nodes, arcs)
 
@@ -268,8 +289,9 @@ as.bn.igraph = function(x, ..., check.cycles = TRUE) {
 as.lm.bn = function(x, data, ...) {
 
   check.bn.or.fit(x)
-  # check the data.
-  data = check.data(data, allow.missing = TRUE, stop.if.all.missing = TRUE)
+  # check the data (only continuous data are supported).
+  data = check.data(data, allow.missing = TRUE, stop.if.all.missing = TRUE,
+           allowed.types = continuous.data.types)
 
   if (is(x, "bn")) {
 
@@ -319,6 +341,8 @@ as.lm.bn.fit.gnode = function(x, data, ...) {
 
   # check the data.
   data = check.data(data, allow.missing = TRUE, stop.if.all.missing = TRUE)
+  # the node and its parents must be in the data.
+  check.nodes(c(x$node, x$parents), graph = names(data))
   # warn about unused arguments.
   check.unused.args(list(...), character(0))
 

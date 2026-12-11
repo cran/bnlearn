@@ -6,17 +6,7 @@ double test_counter = 0;
 /* increment the global test counter. */
 SEXP increment_test_counter(SEXP n) {
 
-  switch(TYPEOF(n)) {
-
-    case REALSXP:
-      test_counter += NUM(n);
-      break;
-
-    case INTSXP:
-      test_counter += INT(n);
-      break;
-
-  }/*SWITCH*/
+  test_counter += asReal(n);
 
   return R_NilValue;
 

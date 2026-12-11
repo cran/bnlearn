@@ -11,9 +11,7 @@ static void c_cls0(double *y, int *z, int nrow, int ncond, double *fitted,
 int i = 0, *nz = NULL;
 long double *means = NULL;
 
-  /* the matrix of regression coefficients contains the conditional mean for
-   * each configuration of the discrete variables, set to NA if there are no
-   * observations for a particular configuration). */
+  /* conditional means of the response, NA for unobserved configurations. */
   means = Calloc1D(ncond, sizeof(long double));
   nz = Calloc1D(ncond, sizeof(int));
 
@@ -33,8 +31,8 @@ long double *means = NULL;
 
   }/*FOR*/
 
-  /* the only regression coefficient is the intercept, which is the mean of the
-   * response; the standard error is the standard deviation of the response. */
+  /* the intercept is the mean of the response, the standard error its standard
+   * deviation. */
   if (beta)
     for (i = 0; i < ncond; i++)
       beta[i] = means[i];
@@ -55,13 +53,14 @@ long double *means = NULL;
 
 }/*C_CLS0*/
 
-/* conditional least squares with one regression coefficient and complete data. */
+/* conditional least squares with one regressor and complete data. */
 static void c_cls1(double **x, double *y, int *z, int nrow, int ncond,
     double *fitted, double *resid, double *beta, double *sd) {
 
 int i = 0, *nz = NULL;
 double *cc = NULL;
-long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = NULL;
+long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL;
+long double *ssr = NULL;
 
   /* first pass: compute the conditional means of y and x. */
   mean_y = Calloc1D(ncond, sizeof(long double));
@@ -86,17 +85,16 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
 
   }/*FOR*/
 
-  /* second pass: compute the covariance between x and y and the variance of x. */
+  /* second pass: compute the covariance of x and y, and the variance of x. */
   for (i = 0; i < nrow; i++) {
 
-    var_x[z[i] - 1] += (x[0][i] - mean_x[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
+    var_x[z[i] - 1] +=
+      (x[0][i] - mean_x[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
     cov[z[i] - 1] += (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
 
   }/*FOR*/
 
-  /* the regression coefficients are computed using the closed form estimators
-   * for simple regression (set to NA if there are no observations for a
-   * particular configuration of the discrete variables). */
+  /* closed-form simple regression, NA for unobserved configurations. */
   for (i = 0; i < ncond; i++) {
 
     if (nz[i] == 0) {
@@ -131,7 +129,8 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
     else {
 
       for (i = 0; i < nrow; i++)
-        resid[i] = y[i] - cc[(z[i] - 1) * 2] - x[0][i] * cc[(z[i] - 1) * 2 + 1];
+        resid[i] = y[i] - cc[(z[i] - 1) * 2] -
+                   x[0][i] * cc[(z[i] - 1) * 2 + 1];
 
     }/*ELSE*/
 
@@ -186,7 +185,7 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
 
 }/*C_CLS1*/
 
-/* conditional least squares with two regression coefficients and complete data. */
+/* conditional least squares with two regressors and complete data. */
 static void c_cls2(double **x, double *y, int *z, int nrow, int ncond,
     double *fitted, double *resid, double *beta, double *sd) {
 
@@ -197,7 +196,7 @@ long double **var = NULL, **cov = NULL;
 long double den = 0, *ssr = NULL;
 bool singular1 = FALSE, singular2 = FALSE;
 
-  /* first pass: compute the conditional means of y and x1. */
+  /* first pass: compute the conditional means of y, x1 and x2. */
   mean_y = Calloc1D(ncond, sizeof(long double));
   mean_x1 = Calloc1D(ncond, sizeof(long double));
   mean_x2 = Calloc1D(ncond, sizeof(long double));
@@ -223,22 +222,24 @@ bool singular1 = FALSE, singular2 = FALSE;
 
   }/*FOR*/
 
-  /* second pass: compute the variances of (y, x1, x2); and the covariances of
-   * ((y, x1), (y, x2), (x1, x2)). */
+  /* second pass: compute the variances and covariances of y, x1 and x2. */
   for (i = 0; i < nrow; i++) {
 
     var[z[i] - 1][0] += (y[i] - mean_y[z[i] - 1]) * (y[i] - mean_y[z[i] - 1]);
-    var[z[i] - 1][1] += (x[0][i] - mean_x1[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
-    var[z[i] - 1][2] += (x[1][i] - mean_x2[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
-    cov[z[i] - 1][0] += (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
-    cov[z[i] - 1][1] += (y[i] - mean_y[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
-    cov[z[i] - 1][2] += (x[0][i] - mean_x1[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    var[z[i] - 1][1] +=
+      (x[0][i] - mean_x1[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
+    var[z[i] - 1][2] +=
+      (x[1][i] - mean_x2[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    cov[z[i] - 1][0] +=
+      (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
+    cov[z[i] - 1][1] +=
+      (y[i] - mean_y[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    cov[z[i] - 1][2] +=
+      (x[0][i] - mean_x1[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
 
   }/*FOR*/
 
-  /* the regression coefficients are computed using the closed form estimates
-   * for the two-variable regression, which are effectively the same as the
-   * corresponding partial correlation estimates. */
+  /* closed-form estimates for the two-variable regression. */
   for (i = 0; i < ncond; i++) {
 
     if (nz[i] == 0) {
@@ -254,7 +255,8 @@ bool singular1 = FALSE, singular2 = FALSE;
        *   3) the two variables are collinear with each other. */
       singular1 = (fabsl(var[i][1]) < MACHINE_TOL);
       singular2 = (fabsl(var[i][2]) < MACHINE_TOL) ||
-                  (fabsl(cov[i][2]) / sqrt(var[i][1] * var[i][2]) > 1 - MACHINE_TOL);
+                  (fabsl(cov[i][2]) / sqrt(var[i][1] * var[i][2]) >
+                     1 - MACHINE_TOL);
 
       if (singular1 && !singular2) {
 
@@ -272,8 +274,8 @@ bool singular1 = FALSE, singular2 = FALSE;
       }/*THEN*/
       else if (singular1 && singular2) {
 
-       cc[i * 3 + 1] = cc[i * 3 + 2] = 0;
-       cc[i * 3] = mean_y[i];
+        cc[i * 3 + 1] = cc[i * 3 + 2] = 0;
+        cc[i * 3] = mean_y[i];
 
       }/*THEN*/
       else {
@@ -282,7 +284,8 @@ bool singular1 = FALSE, singular2 = FALSE;
 
         cc[i * 3 + 1] = (var[i][2] * cov[i][0] - cov[i][2] * cov[i][1]) / den;
         cc[i * 3 + 2] = (var[i][1] * cov[i][1] - cov[i][2] * cov[i][0]) / den;
-        cc[i * 3] = mean_y[i] - mean_x1[i] * cc[i * 3 + 1] - mean_x2[i] * cc[i * 3 + 2];
+        cc[i * 3] = mean_y[i] - mean_x1[i] * cc[i * 3 + 1] -
+                    mean_x2[i] * cc[i * 3 + 2];
 
       }/*ELSE*/
 
@@ -375,7 +378,8 @@ bool singular1 = FALSE, singular2 = FALSE;
 void c_clsp(double **x, double *y, int *z, int nrow, int ncol, int ncond,
     double *fitted, double *resid, double *beta, double *sd) {
 
-int i = 0, j = 0, *nz = NULL, *counter = NULL, qr_ncol = ncol + 1, **zid = NULL;
+int i = 0, j = 0, *nz = NULL, *counter = NULL, qr_ncol = ncol + 1;
+int **zid = NULL;
 double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
 
   /* first pass: count how many observations for each conditioning. */
@@ -403,7 +407,8 @@ double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
   for (i = 0; i < nrow; i++) {
 
     for (j = 1; j < qr_ncol; j++)
-      qr_matrix[z[i] - 1][CMC(counter[z[i] - 1], j, nz[z[i] - 1])] = x[j - 1][i];
+      qr_matrix[z[i] - 1][CMC(counter[z[i] - 1], j, nz[z[i] - 1])] =
+        x[j - 1][i];
 
     yy[z[i] - 1][counter[z[i] - 1]] = y[i];
 
@@ -429,7 +434,7 @@ double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
 
   for (i = 0; i < ncond; i++) {
 
-    /* special case: unobserved conditioning means everything in NA. */
+    /* unobserved configurations have all coefficients set to NA. */
     if (nz[i] == 0) {
 
       if (beta)
@@ -441,9 +446,7 @@ double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
 
     }/*THEN*/
 
-    /* gcc does not optimize the copying of fitted values and residuals if
-     * implemented as a loop with lots of conditionals, so treat each case
-     * separately. */
+    /* separate cases: gcc does not optimize a loop with conditionals. */
     if (!fitted && !resid) {
 
       c_qr(qr_matrix[i], yy[i], nz[i], qr_ncol, NULL, NULL,
@@ -500,8 +503,7 @@ double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
 
   }/*FOR*/
 
-  /* post-process the regression coefficients and replace NAs with zeros, while
-   * leaving NAs in place for unobserved conditionings. */
+  /* set NA coefficients to zero, except for unobserved configurations. */
   if (beta) {
 
     for (j = 0; j < ncond; j++) {
@@ -521,8 +523,7 @@ double **qr_matrix = NULL, **yy = NULL, *ff = NULL, *rr = NULL;
   Free1D(counter);
   Free2D(yy, ncond);
   Free2D(qr_matrix, ncond);
-  if (fitted || resid)
-    Free2D(zid, ncond);
+  Free2D(zid, ncond);
 
 }/*C_CLSP*/
 
@@ -533,9 +534,7 @@ static void c_cls0_with_missing(double *y, int *z, int nrow, int ncond,
 int i = 0, *nz = NULL;
 long double *means = NULL, *ssr = NULL;
 
-  /* the matrix of regression coefficients contains the conditional mean given
-   * each configuration of the discrete parents; estimate in a single pass (set
-   * to NA if there are no observations for a particular configuration). */
+  /* conditional means of the response, NA for unobserved configurations. */
   means = Calloc1D(ncond, sizeof(long double));
   nz = Calloc1D(ncond, sizeof(int));
 
@@ -634,14 +633,15 @@ long double *means = NULL, *ssr = NULL;
 
 }/*C_CLS0_WITH_MISSING*/
 
-/* conditional least squares with one regression coefficient and missing data. */
+/* conditional least squares with one regressor and missing data. */
 static void c_cls1_with_missing(double **x, double *y, int *z, int nrow,
     int ncond, double *fitted, double *resid, double *beta, double *sd,
     int *nobs) {
 
 int i = 0, *nz = NULL;
 double *cc = NULL;
-long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = NULL;
+long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL;
+long double *ssr = NULL;
 
   /* first pass: compute the conditional means of y and x. */
   mean_y = Calloc1D(ncond, sizeof(long double));
@@ -669,20 +669,19 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
 
   }/*FOR*/
 
-  /* second pass: compute the covariance between x and y and the variance of x. */
+  /* second pass: compute the covariance of x and y, and the variance of x. */
   for (i = 0; i < nrow; i++) {
 
     if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]))
       continue;
 
-    var_x[z[i] - 1] += (x[0][i] - mean_x[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
+    var_x[z[i] - 1] +=
+      (x[0][i] - mean_x[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
     cov[z[i] - 1] += (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x[z[i] - 1]);
 
   }/*FOR*/
 
-  /* the regression coefficients are computed using the closed form estimators
-   * for simple regression (set to NA if there are no observations for a
-   * particular configuration of the discrete variables). */
+  /* closed-form simple regression, NA for unobserved configurations. */
   for (i = 0; i < ncond; i++) {
 
     if (nz[i] == 0) {
@@ -729,7 +728,8 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
         if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]))
           resid[i] = NA_REAL;
         else
-          resid[i] = y[i] - cc[(z[i] - 1) * 2] - x[0][i] * cc[(z[i] - 1) * 2 + 1];
+          resid[i] = y[i] - cc[(z[i] - 1) * 2] -
+                     x[0][i] * cc[(z[i] - 1) * 2 + 1];
 
     }/*ELSE*/
 
@@ -791,7 +791,7 @@ long double *mean_y = NULL, *mean_x = NULL, *var_x = NULL, *cov = NULL, *ssr = N
 
 }/*C_CLS1_WITH_MISSING*/
 
-/* conditional least squares with two regression coefficients and missing data. */
+/* conditional least squares with two regressors and missing data. */
 static void c_cls2_with_missing(double **x, double *y, int *z, int nrow,
     int ncond, double *fitted, double *resid, double *beta, double *sd,
     int *nobs) {
@@ -803,7 +803,7 @@ long double **var = NULL, **cov = NULL;
 long double den = 0, *ssr = NULL;
 bool singular1 = FALSE, singular2 = FALSE;
 
-  /* first pass: compute the conditional means of y and x1. */
+  /* first pass: compute the conditional means of y, x1 and x2. */
   mean_y = Calloc1D(ncond, sizeof(long double));
   mean_x1 = Calloc1D(ncond, sizeof(long double));
   mean_x2 = Calloc1D(ncond, sizeof(long double));
@@ -814,7 +814,8 @@ bool singular1 = FALSE, singular2 = FALSE;
 
   for (i = 0; i < nrow; i++) {
 
-    if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) || ISNAN(x[1][i]))
+    if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) ||
+        ISNAN(x[1][i]))
       continue;
 
     mean_y[z[i] - 1] += y[i];
@@ -832,25 +833,28 @@ bool singular1 = FALSE, singular2 = FALSE;
 
   }/*FOR*/
 
-  /* second pass: compute the variances of (y, x1, x2); and the covariances of
-   * ((y, x1), (y, x2), (x1, x2)). */
+  /* second pass: compute the variances and covariances of y, x1 and x2. */
   for (i = 0; i < nrow; i++) {
 
-    if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) || ISNAN(x[1][i]))
+    if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) ||
+        ISNAN(x[1][i]))
       continue;
 
     var[z[i] - 1][0] += (y[i] - mean_y[z[i] - 1]) * (y[i] - mean_y[z[i] - 1]);
-    var[z[i] - 1][1] += (x[0][i] - mean_x1[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
-    var[z[i] - 1][2] += (x[1][i] - mean_x2[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
-    cov[z[i] - 1][0] += (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
-    cov[z[i] - 1][1] += (y[i] - mean_y[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
-    cov[z[i] - 1][2] += (x[0][i] - mean_x1[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    var[z[i] - 1][1] +=
+      (x[0][i] - mean_x1[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
+    var[z[i] - 1][2] +=
+      (x[1][i] - mean_x2[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    cov[z[i] - 1][0] +=
+      (y[i] - mean_y[z[i] - 1]) * (x[0][i] - mean_x1[z[i] - 1]);
+    cov[z[i] - 1][1] +=
+      (y[i] - mean_y[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
+    cov[z[i] - 1][2] +=
+      (x[0][i] - mean_x1[z[i] - 1]) * (x[1][i] - mean_x2[z[i] - 1]);
 
   }/*FOR*/
 
-  /* the regression coefficients are computed using the closed form estimates
-   * for the two-variable regression, which are effectively the same as the
-   * corresponding partial correlation estimates. */
+  /* closed-form estimates for the two-variable regression. */
   for (i = 0; i < ncond; i++) {
 
     if (nz[i] == 0) {
@@ -866,7 +870,8 @@ bool singular1 = FALSE, singular2 = FALSE;
        *   3) the two variables are collinear with each other. */
       singular1 = (fabsl(var[i][1]) < MACHINE_TOL);
       singular2 = (fabsl(var[i][2]) < MACHINE_TOL) ||
-                  (fabsl(cov[i][2]) / sqrt(var[i][1] * var[i][2]) > 1 - MACHINE_TOL);
+                  (fabsl(cov[i][2]) / sqrt(var[i][1] * var[i][2]) >
+                     1 - MACHINE_TOL);
 
       if (singular1 && !singular2) {
 
@@ -884,8 +889,8 @@ bool singular1 = FALSE, singular2 = FALSE;
       }/*THEN*/
       else if (singular1 && singular2) {
 
-       cc[i * 3 + 1] = cc[i * 3 + 2] = 0;
-       cc[i * 3] = mean_y[i];
+        cc[i * 3 + 1] = cc[i * 3 + 2] = 0;
+        cc[i * 3] = mean_y[i];
 
       }/*THEN*/
       else {
@@ -894,7 +899,8 @@ bool singular1 = FALSE, singular2 = FALSE;
 
         cc[i * 3 + 1] = (var[i][2] * cov[i][0] - cov[i][2] * cov[i][1]) / den;
         cc[i * 3 + 2] = (var[i][1] * cov[i][1] - cov[i][2] * cov[i][0]) / den;
-        cc[i * 3] = mean_y[i] - mean_x1[i] * cc[i * 3 + 1] - mean_x2[i] * cc[i * 3 + 2];
+        cc[i * 3] = mean_y[i] - mean_x1[i] * cc[i * 3 + 1] -
+                    mean_x2[i] * cc[i * 3 + 2];
 
       }/*ELSE*/
 
@@ -908,7 +914,8 @@ bool singular1 = FALSE, singular2 = FALSE;
   if (fitted) {
 
     for (i = 0; i < nrow; i++)
-      if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) || ISNAN(x[1][i]))
+      if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) ||
+          ISNAN(x[1][i]))
         fitted[i] = NA_REAL;
       else
         fitted[i] = cc[(z[i] - 1) * 3] + x[0][i] * cc[(z[i] - 1) * 3 + 1]
@@ -921,7 +928,8 @@ bool singular1 = FALSE, singular2 = FALSE;
     if (fitted) {
 
       for (i = 0; i < nrow; i++)
-        if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) || ISNAN(x[1][i]))
+        if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) ||
+            ISNAN(x[1][i]))
           resid[i] = NA_REAL;
         else
           resid[i] = y[i] - fitted[i];
@@ -930,11 +938,13 @@ bool singular1 = FALSE, singular2 = FALSE;
     else {
 
       for (i = 0; i < nrow; i++)
-        if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) || ISNAN(x[1][i]))
+        if ((z[i] == NA_INTEGER) || ISNAN(y[i]) || ISNAN(x[0][i]) ||
+            ISNAN(x[1][i]))
           resid[i] = NA_REAL;
         else
-          resid[i] = y[i] - cc[(z[i] - 1) * 3] - x[0][i] * cc[(z[i] - 1) * 3 + 1]
-                       - x[1][i] * cc[(z[i] - 1) * 3 + 2];
+          resid[i] = y[i] - cc[(z[i] - 1) * 3] -
+                     x[0][i] * cc[(z[i] - 1) * 3 + 1] -
+                     x[1][i] * cc[(z[i] - 1) * 3 + 2];
 
     }/*ELSE*/
 
@@ -947,21 +957,24 @@ bool singular1 = FALSE, singular2 = FALSE;
     if (resid) {
 
       for (i = 0; i < nrow; i++)
-        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) && !ISNAN(x[1][i]))
+        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) &&
+            !ISNAN(x[1][i]))
           ssr[z[i] - 1] += resid[i] * resid[i];
 
     }/*THEN*/
     else if (fitted) {
 
       for (i = 0; i < nrow; i++)
-        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) && !ISNAN(x[1][i]))
+        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) &&
+            !ISNAN(x[1][i]))
           ssr[z[i] - 1] += (y[i] - fitted[i]) * (y[i] - fitted[i]);
 
     }/*THEN*/
     else {
 
       for (i = 0; i < nrow; i++)
-        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) && !ISNAN(x[1][i]))
+        if ((z[i] != NA_INTEGER) && !ISNAN(y[i]) && !ISNAN(x[0][i]) &&
+            !ISNAN(x[1][i]))
           ssr[z[i] - 1] +=
             (y[i] - cc[(z[i] - 1) * 3] - x[0][i] * cc[(z[i] - 1) * 3 + 1]
                   - x[1][i] * cc[(z[i] - 1) * 3 + 2]) *
@@ -1018,7 +1031,7 @@ bool check = FALSE, *complete = NULL;
     /* the response or the conditioning variables are missing. */
     check = !ISNAN(y[i]) && (z[i] != NA_INTEGER);
 
-    /* one of the explanatory variables are missing. */
+    /* one of the explanatory variables is missing. */
     for (j = 0; j < ncol; j++)
       check &= !ISNAN(x[j][i]);
 
@@ -1051,7 +1064,8 @@ bool check = FALSE, *complete = NULL;
       continue;
 
     for (j = 1; j < qr_ncol; j++)
-      qr_matrix[z[i] - 1][CMC(counter[z[i] - 1], j, nz[z[i] - 1])] = x[j - 1][i];
+      qr_matrix[z[i] - 1][CMC(counter[z[i] - 1], j, nz[z[i] - 1])] =
+        x[j - 1][i];
 
     yy[z[i] - 1][counter[z[i] - 1]] = y[i];
 
@@ -1078,7 +1092,7 @@ bool check = FALSE, *complete = NULL;
 
   for (i = 0; i < ncond; i++) {
 
-    /* special case: unobserved conditioning means everything in NA. */
+    /* unobserved configurations have all coefficients set to NA. */
     if (nz[i] == 0) {
 
       if (beta)
@@ -1090,9 +1104,7 @@ bool check = FALSE, *complete = NULL;
 
     }/*THEN*/
 
-    /* gcc does not optimize the copying of fitted values and residuals if
-     * implemented as a loop with lots of conditionals, so treat each case
-     * separately. */
+    /* separate cases: gcc does not optimize a loop with conditionals. */
     if (!fitted && !resid) {
 
       c_qr(qr_matrix[i], yy[i], nz[i], qr_ncol, NULL, NULL,
@@ -1149,8 +1161,7 @@ bool check = FALSE, *complete = NULL;
 
   }/*FOR*/
 
-  /* make sure to put missing values into fitted values and residuals in the
-   * positions corresponding to incomplete observations.*/
+  /* fitted values and residuals are NA for incomplete observations. */
   if (fitted) {
 
     for (i = 0; i < nrow; i++)
@@ -1167,8 +1178,7 @@ bool check = FALSE, *complete = NULL;
 
   }/*THEN*/
 
-  /* post-process the regression coefficients and replace NAs with zeros, while
-   * leaving NAs in place for unobserved conditionings. */
+  /* set NA coefficients to zero, except for unobserved configurations. */
   if (beta) {
 
     for (j = 0; j < ncond; j++) {
@@ -1193,21 +1203,18 @@ bool check = FALSE, *complete = NULL;
   Free1D(complete);
   Free2D(yy, ncond);
   Free2D(qr_matrix, ncond);
-  if (fitted || resid)
-    Free2D(zid, ncond);
+  Free2D(zid, ncond);
 
 }/*C_CLSP_WITH_MISSING*/
 
-/* compute conditional least squares efficiently by special-casing whenever
- * possible. */
+/* conditional least squares, special-casing small models for speed. */
 void c_cls(double **x, double *y, int *z, int nrow, int ncol, int ncond,
     double *fitted, double *resid, double *beta, double *sd, int *nobs,
     bool missing) {
 
   if (!missing) {
 
-    /* the number of observations is always equal to the number of rows for
-     * complete data. */
+    /* with complete data, all the observations are used. */
     if (nobs)
       *nobs = nrow;
 

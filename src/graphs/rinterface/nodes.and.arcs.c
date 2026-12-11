@@ -5,8 +5,8 @@
 /* get root or leaf nodes of the graph. */
 SEXP root_nodes(SEXP bn, SEXP leaves) {
 
-short int *status = NULL;
-int i = 0, k = 0, counter = 0, get_leaves = isTRUE(leaves);
+int i = 0, k = 0, counter = 0, nnodes = 0;
+bool *status = NULL, get_leaves = isTRUE(leaves);
 SEXP temp, temp2, nodes, node_data, labels, result;
 
   /* get to the nodes' data. */
@@ -14,17 +14,17 @@ SEXP temp, temp2, nodes, node_data, labels, result;
   /* this is for "bn.fit" objects. */
   if (isNull(nodes))
     nodes = bn;
-  /* get the nodes' labels. */
   PROTECT(labels = getAttrib(nodes, R_NamesSymbol));
+  nnodes = length(nodes);
   /* allocate and initialize a status vector. */
-  status = Calloc1D(length(nodes), sizeof(short int));
+  status = Calloc1D(nnodes, sizeof(bool));
 
-  for (i = 0; i < length(nodes); i++) {
+  for (i = 0; i < nnodes; i++) {
 
     /* get the parents/children of this node. */
     node_data = VECTOR_ELT(nodes, i);
 
-    if (get_leaves == FALSE)
+    if (!get_leaves)
       temp = getListElement(node_data, "parents");
     else
       temp = getListElement(node_data, "children");
@@ -38,31 +38,27 @@ SEXP temp, temp2, nodes, node_data, labels, result;
 
     if (!isNull(temp)) {
 
-      if (get_leaves == FALSE)
+      if (!get_leaves)
         temp2 = getListElement(node_data, "children");
       else
         temp2 = getListElement(node_data, "parents");
 
-      /* in partially directed graphs not all neighbours can be classified as
-       * parents or children due to undirected arcs; return only nodes which
-       * are not incident on any undirected arc. */
+      /* return only the nodes not incident on undirected arcs. */
       if (length(temp) != length(temp2))
         continue;
 
     }/*THEN*/
 
     /* this is a root/leaf node, all right. */
-    status[i] = 1;
-    /* increase the counter. */
+    status[i] = TRUE;
     counter++;
 
   }/*FOR*/
 
-  /* allocate and initialize the result. */
   PROTECT(result = allocVector(STRSXP, counter));
 
-  for (i = 0; i < length(nodes); i++)
-    if (status[i] == 1)
+  for (i = 0; i < nnodes; i++)
+    if (status[i])
       SET_STRING_ELT(result, k++, STRING_ELT(labels, i));
 
   UNPROTECT(2);
@@ -76,7 +72,8 @@ SEXP temp, temp2, nodes, node_data, labels, result;
 /* return the size of the arc set. */
 SEXP num_arcs(SEXP bn) {
 
-int i = 0, is_fitted = 0, res = 0;
+int i = 0, res = 0;
+bool is_fitted = FALSE;
 char *element = NULL;
 SEXP nodes, node_data, temp;
 
@@ -93,20 +90,20 @@ SEXP nodes, node_data, temp;
   }/*THEN*/
   else {
 
-   element = "nbr";
+    element = "nbr";
 
   }/*ELSE*/
 
   for (i = 0; i < length(nodes); i++) {
 
-    /* get the parents/children of this node. */
+    /* get the neighbours (or the parents) of this node. */
     node_data = VECTOR_ELT(nodes, i);
     temp = getListElement(node_data, element);
     res += length(temp);
 
   }/*FOR*/
 
-  /* summing up the neighbours counts each arc twice, dedeuplicate. */
+  /* summing up the neighbours counts each arc twice, deduplicate. */
   if (!is_fitted)
     res /= 2;
 

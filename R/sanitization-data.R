@@ -14,6 +14,9 @@ check.data = function(x, label = "the data",
   # x must be a data frame with at least one column.
   if (ncol(x) == 0)
     stop(label, " must be in a data frame with at least one column.")
+  # column names are used as node labels, so they cannot be empty strings.
+  if (any(nzchar(names(x)) == 0))
+    stop(label, " must not contain columns with blank names.")
   # x must contain at least one observation.
   if (nrow(x) == 0)
     stop(label, " contain no observations.")
@@ -35,10 +38,14 @@ check.data = function(x, label = "the data",
 
    if (any(observed$columns == 0)) {
 
+     latent = names(x)[observed$columns == 0]
+
      if (stop.if.all.missing)
-       stop("at least one variable in ", label, " has no observed values.")
+       stop("variable(s) ", sQuote(latent), " in ", label,
+            " have no observed values (they are latent).")
      else
-       warning("at least one variable in ", label, " has no observed values.")
+       warning("variable(s) ", sQuote(latent), " in ", label,
+               " have no observed values (they are latent).")
 
    }#THEN
 
@@ -68,7 +75,7 @@ check.data = function(x, label = "the data",
 
       # warn about levels with zero frequencies, it's not necessarily wrong
       # (data frame subsetting) but sure is fishy.
-      counts = .table(x[, col, drop = FALSE], with.missing = allow.missing)
+      counts = tabulate(x[, col], nbins = nlevels(x[, col]))
       if (!allow.levels && any(counts == 0))
         warning("variable ", col, " in ", label,
                 " has levels that are not observed in the data.")

@@ -1,6 +1,6 @@
 
 # operate on arcs in a network.
-arc.operations = function(x, from, to, op = NULL, check.cycles,
+arc.operations = function(x, from, to, op, check.cycles,
     check.illegal, update = TRUE, debug = FALSE) {
 
   available.ops = c("set", "drop", "reverse", "seted", "droped")
@@ -8,7 +8,7 @@ arc.operations = function(x, from, to, op = NULL, check.cycles,
   # check x's class.
   check.bn(x)
   # check the op code.
-  if (op %!in% available.ops)
+  if (op %notin% available.ops)
     stop("valid op codes are 'set', 'drop' and 'reverse'.")
   # a valid node is needed.
   check.nodes(nodes = from, graph = x, max.nodes = 1)
@@ -17,9 +17,10 @@ arc.operations = function(x, from, to, op = NULL, check.cycles,
   # 'from' must be different from 'to'.
   if (identical(from, to))
     stop("'from' and 'to' must be different from each other.")
-  # check logical flags (debug, check.cycles, update).
+  # check logical flags (debug, check.cycles, check.illegal, update).
   check.logical(debug)
   check.logical(check.cycles)
+  check.logical(check.illegal)
   check.logical(update)
 
   # add/reverse/orient the arc (or the edge).
@@ -79,17 +80,18 @@ arc.operations = function(x, from, to, op = NULL, check.cycles,
     if (!is.acyclic(x$arcs, names(x$nodes), debug = debug, directed = TRUE))
       stop("the resulting graph contains cycles.")
 
+  # drop the arcs in the whitelist and the blacklist that are contradicted.
+  x$learning = drop.contradicted.arcs(x$learning, x$arcs)
+
   # update the network structure.
   if (update) {
 
-    # build the adjacency matrix only once.
-    amat = arcs2amat(x$arcs, names(x$nodes))
     # check which nodes have to be updated.
     updated.nodes = unique(c(from, to, x$nodes[[from]]$mb, x$nodes[[to]]$mb))
     # update the chosen nodes.
     for (node in updated.nodes)
       x$nodes[[node]] = cache.partial.structure(names(x$nodes),
-        target = node, amat = amat, debug = debug)
+        target = node, arcs = x$arcs, debug = debug)
 
   }#THEN
 

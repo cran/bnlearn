@@ -3,7 +3,7 @@
 #include "../core/sort.h"
 #include "fitted.h"
 
-/* sort the nodes of a BN in topological order. */
+/* sort the nodes of a fitted network in topological order. */
 void topological_sort_bn(fitted_bn fitted, int *poset) {
 
 int nnodes = fitted.nnodes, *depth = NULL;
@@ -22,7 +22,8 @@ bool changed = TRUE;
 
     for (int i = 0; i < nnodes; i++) {
 
-      int np = fitted.ldists[i].nparents, maxdepth = 0, ready = TRUE;
+      int np = fitted.ldists[i].nparents, maxdepth = 0;
+      bool ready = TRUE;
 
       if (np == 0)
         continue;

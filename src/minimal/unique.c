@@ -1,6 +1,7 @@
 #include "../include/rcore.h"
+#include "unique.h"
 
-/* return the unique elements from an input vector.*/
+/* unique elements of an integer or character vector, without NAs. */
 SEXP unique(SEXP array) {
 
 int *d = NULL, i = 0, k = 0, dup_counter = 0, n = length(array);
@@ -32,13 +33,13 @@ SEXP dup, result = R_NilValue;
     case STRSXP:
 
       for (i = 0; i < n; i++)
-        if (d[i] == 0)
+        if ((d[i] == 0) && (STRING_ELT(array, i) != NA_STRING))
           dup_counter++;
 
       PROTECT(result = allocVector(STRSXP, dup_counter));
 
       for (i = 0; i < n; i++)
-        if (d[i] == 0)
+        if ((d[i] == 0) && (STRING_ELT(array, i) != NA_STRING))
           SET_STRING_ELT(result, k++, STRING_ELT(array, i));
 
       break;
@@ -55,7 +56,7 @@ SEXP dup, result = R_NilValue;
 
 }/*UNIQUE*/
 
-/* determine which elements are dupes. */
+/* flag all the copies of the elements that appear more than once. */
 SEXP dupe(SEXP array) {
 
 int i = 0, n = length(array);

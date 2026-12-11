@@ -4,7 +4,6 @@ shannon.entropy = function(P) {
 
   if (is(P, c("bn.fit.dnet", "bn.fit.onet", "bn.fit.donet"))) {
 
-    # check whether gRain is loaded.
     check.and.load.package("gRain")
 
     shannon.entropy.discrete(P)
@@ -17,7 +16,6 @@ shannon.entropy = function(P) {
   }#THEN
   else if (is(P, "bn.fit.cgnet")) {
 
-    # check whether gRain is loaded.
     check.and.load.package("gRain")
 
     shannon.entropy.conditional.gaussian(P)
@@ -31,12 +29,12 @@ shannon.entropy.discrete = function(P) {
 
   entropy = structure(numeric(length(P)), names = names(P))
 
-  # if any node is not completely representable, we cannot compute the entropy.
+  # if any node is not completely identified, we cannot compute the entropy.
   unidentifiable = sapply(P, function(x) anyNA(x$prob))
   if (any(unidentifiable))
     return(NA)
 
-  # we only need exact inference for non-root nodes, so there is not point in
+  # we only need exact inference for non-root nodes, so there is no point in
   # constructing the junction tree for empty networks.
   if (narcs.backend(P) > 0)
     jtree = from.bn.fit.to.grain(P)
@@ -90,7 +88,8 @@ shannon.entropy.conditional.gaussian = function(P) {
 
   # separate the discrete part of the network and produce its junction tree.
   node.types = sapply(P, class)
-  discrete.P = subgraph(P, names(which(node.types == "bn.fit.dnode")))
+  discrete.nodes = names(P)[node.types %in% c("bn.fit.dnode", "bn.fit.onode")]
+  discrete.P = subgraph(P, discrete.nodes)
 
   extract.and.fix = function(x) {
 
@@ -108,7 +107,7 @@ shannon.entropy.conditional.gaussian = function(P) {
 
   for (node in names(P)) {
 
-    if (node.types[node] == "bn.fit.dnode") {
+    if (node %in% discrete.nodes) {
 
       parents = P[[node]]$parents
       cpt = P[[node]]$prob
@@ -153,9 +152,11 @@ shannon.entropy.conditional.gaussian = function(P) {
       # ... compute the probabilities of their configurations...
       configuration.probs =
         grain.query(jtree, nodes = discrete.parents, type = "joint")
-      # ... and combine them with the variances to obtain the node entropy.
-      entropy[node] =
-        sum(configuration.probs * 0.5 * log(2 * pi * P[[node]]$sd^2)) + 0.5
+      # ... and combine them with the variances to obtain the node entropy;
+      # configurations with probability zero do not contribute.
+      terms = configuration.probs * 0.5 * log(2 * pi * P[[node]]$sd^2)
+      terms[configuration.probs == 0] = 0
+      entropy[node] = sum(terms) + 0.5
 
     }#THEN
 
@@ -217,14 +218,14 @@ kullback.leibler.discrete = function(P, Q) {
     if (length(familyQ) > 1)
       log.terms = aperm(log.terms, perm = familyQ)
     log.terms = do.call(`[`, c(list(log.terms), dimnames(cross.terms)))
-    # ... and sum all the terms up.
-    llpq = llpq + sum(cross.terms * log.terms)
+    # ... and sum all the terms up, with 0 log 0 = 0.
+    terms = cross.terms * log.terms
+    terms[cross.terms == 0] = 0
+    llpq = llpq + sum(terms)
 
   }#FOR
 
   # for LL(p, p): compute the entropy of P.
-  # llpp = querygrain(jtreeP, nodes = names(P), type = "joint")
-  # llpp = sum(llpp * log(llpp))
   llpp = -shannon.entropy.discrete(P)
 
   # combine LL(P, P) and LL(p, q) to form KL(P, Q).
@@ -235,44 +236,19 @@ kullback.leibler.discrete = function(P, Q) {
 # Kullback-Leibler divergence for Gaussian networks.
 kullback.leibler.gaussian = function(P, Q) {
 
-  # taken from gbn2mvnorm().
-  fitted.to.sparse = function(fitted) {
-
-    names = names(fitted)
-    ordnames = topological.ordering(fitted)
-    nnodes = length(fitted)
-    mu = structure(rep(0, nnodes), names = names)
-    chol =
-      matrix(0, nrow = nnodes, ncol = nnodes, dimnames = list(ordnames, ordnames))
-
-    for (node in ordnames) {
-
-      pars = fitted[[node]]$parents
-      coefs = fitted[[node]]$coefficients
-      stderr = fitted[[node]]$sd
-
-      mu[node] = sum(c(1, mu[pars]) * coefs[c("(Intercept)", pars)])
-      chol[node, node] = stderr
-      chol[node, ] = chol[node, ] + t(coefs[pars]) %*% chol[pars, ]
-
-    }#FOR
-
-    return(list(mu = mu, C = chol))
-
-  }#FITTED.TO.SPARSE
-
   # construct the Cholesky matrices from the network parameters...
-  distP = fitted.to.sparse(P)
-  distQ = fitted.to.sparse(Q)
+  distP = gbn2cholesky.backend(P)
+  distQ = gbn2cholesky.backend(Q)
   # ... check whether the two networks are actually different...
   if (isTRUE(all.equal(distP, distQ)))
     return(0)
   # ... and
-  if (anyNA(distP$mu) || anyNA(distP$C) || anyNA(distQ$mu) || anyNA(distQ$C))
+  if (anyNA(distP$mu) || anyNA(distP$chol) ||
+      anyNA(distQ$mu) || anyNA(distQ$chol))
     return(NA_real_)
   # ... compute the determinants...
-  detP = prod(diag(distP$C))^2
-  detQ = prod(diag(distQ$C))^2
+  detP = prod(diag(distP$chol))^2
+  detQ = prod(diag(distQ$chol))^2
   # ... check that the two networks are not singular...
   if (detP == 0)
     return(Inf)
@@ -280,10 +256,12 @@ kullback.leibler.gaussian = function(P, Q) {
     return(-Inf)
   # ... compute the Frobenius norm (it works only if the rows/columns of the two
   # matrices are ordered in the same way)...
-  ooo = rownames(distP$C)
-  tr = sum((zapsmall(solve(distQ$C)[ooo, ooo] %*% distP$C[ooo, ooo]))^2)
+  ooo = rownames(distP$chol)
+  tr = sum((zapsmall(solve(distQ$chol)[ooo, ooo] %*%
+         distP$chol[ooo, ooo]))^2)
   # ... compute the quadratic form...
-  vec = zapsmall(solve(distQ$C)[ooo, ooo]) %*% (distQ$mu[ooo] - distP$mu[ooo])
+  vec = zapsmall(solve(distQ$chol)[ooo, ooo]) %*%
+          (distQ$mu[ooo] - distP$mu[ooo])
   quad = t(vec) %*% vec
 
   return(as.numeric(0.5 * (tr + quad - nnodes(P) + log(detQ / detP))))
@@ -335,7 +313,7 @@ kullback.leibler.conditional.gaussian = function(P, Q) {
   }#GBN.FROM.CGBN
 
   # create the BNs spanning the discrete nodes.
-  discrete.nodes = names(which(sapply(P, is, "bn.fit.dnode")))
+  discrete.nodes = names(which(sapply(P, is, c("bn.fit.dnode", "bn.fit.onode"))))
   dagP = subgraph.backend(bn.net(P), discrete.nodes)
   distsP = sapply(discrete.nodes, function(node) P[[node]]$prob)
   dagQ = subgraph.backend(bn.net(Q), discrete.nodes)
@@ -381,6 +359,10 @@ kullback.leibler.conditional.gaussian = function(P, Q) {
     probs = cbind(expand.grid(dimnames(probs)), value = as.numeric(probs))
 
     for (i in seq(nrow(probs))) {
+
+      # configurations with probability zero do not contribute.
+      if (probs[i, "value"] == 0)
+        next
 
       subP = gbn.from.cgbn(P, probs[i, , drop = FALSE])
       subQ = gbn.from.cgbn(Q, probs[i, , drop = FALSE])

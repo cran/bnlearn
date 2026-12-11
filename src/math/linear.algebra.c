@@ -1,6 +1,5 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
-#include "../core/covariance.matrix.h"
 #include "../core/moments.h"
 #include "../include/globals.h"
 #include "linear.algebra.h"
@@ -13,12 +12,13 @@ long double logdet = 0;
 
   jpvt = Calloc1D(rows, sizeof(int));
 
-  /* compute the A = L*U decomposition. */
+  /* compute the A = L * U decomposition. */
   F77_CALL(dgetrf)(&rows, &rows, matrix, &rows, jpvt, &info);
 
   if (info < 0) {
 
-    error("an error (%d) occurred in the call to dgesvd().\n", info);
+    Free1D(jpvt);
+    error("an error (%d) occurred in the call to dgetrf().\n", info);
 
   }/*THEN*/
   else if (info > 0) {
@@ -53,8 +53,7 @@ long double logdet = 0;
 
 }/*C_LOGDET*/
 
-/* C-level wrapper around the dgesdd() F77 routine. Note that the input matrix
- * A is overwritten by dgesdd(), so it's sensible to have a backup copy. */
+/* Compute the SVD decomposition of a matrix, overwriting it in the process. */
 void c_svd(double *A, double *U, double *D, double *V, int *nrow,
     int *ncol, int *mindim, bool strict, int *errcode) {
 
@@ -72,7 +71,7 @@ double tmp = 0, *work = NULL;
   work = Calloc1D(lwork, sizeof(double));
 
   /* actual call */
-  F77_NAME(dgesdd)(&jobz, nrow, ncol, A, nrow, D, U, nrow,
+  F77_CALL(dgesdd)(&jobz, nrow, ncol, A, nrow, D, U, nrow,
                    V, mindim, work, &lwork, iwork, errcode FCONE);
 
   Free1D(work);
@@ -93,7 +92,7 @@ covariance backup = (covariance){ 0 };
 
   if (cov.mat != mpinv.mat) {
 
-    backup = new_covariance(cov.dim, TRUE);
+    backup = new_covariance(cov.dim, FALSE);
     copy_covariance(&cov, &backup);
 
   }/*THEN*/
@@ -102,7 +101,7 @@ covariance backup = (covariance){ 0 };
   c_svd(cov.mat, cov.u, cov.d, cov.vt, &cov.dim, &cov.dim, &cov.dim,
     FALSE, &errcode);
 
-  /* if SVD fails, catch the error code and free all buffers. */
+  /* invert the non-zero singular values, if the SVD succeeded. */
   if (errcode == 0) {
 
     /* set the threshold for the singular values as in corpcor. */
@@ -115,8 +114,9 @@ covariance backup = (covariance){ 0 };
                                       ((cov.d[j] > sv_tol) ? 1/cov.d[j] : 0);
 
     /* the second one, (U * D^{-1}) * Vt  is a real matrix multiplication. */
-    F77_CALL(dgemm)(&transa, &transb, &cov.dim, &cov.dim, &cov.dim, &one, cov.u,
-      &cov.dim, cov.vt, &cov.dim, &zero, mpinv.mat, &cov.dim FCONE FCONE);
+    F77_CALL(dgemm)(&transa, &transb, &cov.dim, &cov.dim, &cov.dim, &one,
+      cov.u, &cov.dim, cov.vt, &cov.dim, &zero, mpinv.mat, &cov.dim
+      FCONE FCONE);
 
   }/*THEN*/
 
@@ -128,7 +128,7 @@ covariance backup = (covariance){ 0 };
   }/*THEN*/
 
   if (errcode)
-    error("an error (%d) occurred in the call to c_ginv().\n", errcode);
+    error("an error (%d) occurred in the call to dgesdd().\n", errcode);
 
 }/*C_GINV*/
 
@@ -136,9 +136,10 @@ covariance backup = (covariance){ 0 };
 void c_qr(double *qr, double *y, int nrow, int ncol, double *fitted,
     double *resid, double *beta, double *sd) {
 
-int i = 0, job = 10, rank = 0, info = 0, *pivot = NULL, pivoted = FALSE;
+int i = 0, job = 10, rank = 0, info = 0, *pivot = NULL;
 double tol = MACHINE_TOL, *qraux = NULL, *work = NULL;
 double *bb = NULL, *rsd = NULL, *ftt = NULL;
+bool pivoted = FALSE;
 
   /* special case for sample size = 1. */
   if (nrow == 1) {
@@ -149,7 +150,7 @@ double *bb = NULL, *rsd = NULL, *ftt = NULL;
       for (i = 1; i < ncol; i++)
         beta[i] = NA_REAL;
 
-    }/*FIT*/
+    }/*THEN*/
 
     if (fitted)
       *fitted = *y;
@@ -203,8 +204,7 @@ double *bb = NULL, *rsd = NULL, *ftt = NULL;
   F77_CALL(dqrsl)(qr, &nrow, &nrow, &rank, qraux, ftt, NULL, ftt, bb, rsd, ftt,
       &job, &info);
 
-  /* 'info' is the error code, if different from zero something went wrong: the
-   * model is singular and the QR decomposition cannot be computed at all. */
+  /* 'info' is the error code, if different from zero something went wrong. */
   if (info != 0) {
 
     /* set all coefficients to NA. */
@@ -216,7 +216,7 @@ double *bb = NULL, *rsd = NULL, *ftt = NULL;
     memset(rsd, '\0', nrow * sizeof(double));
     /* set the standard error to zero. */
     *sd = 0;
-    /* set all the fitted values to the corresponding values in the response. */
+    /* set the fitted values to the response. */
     if (fitted)
       memcpy(ftt, y, nrow * sizeof(double));
 
@@ -254,8 +254,6 @@ double *bb = NULL, *rsd = NULL, *ftt = NULL;
 
       }/*ELSE*/
 
-      Free1D(bb);
-
     }/*THEN*/
 
     /* compute the standard deviation of the residuals. */
@@ -267,6 +265,7 @@ double *bb = NULL, *rsd = NULL, *ftt = NULL;
     Free1D(rsd);
   if (!fitted)
     Free1D(ftt);
+  Free1D(bb);
   Free1D(pivot);
   Free1D(work);
   Free1D(qraux);

@@ -1,14 +1,131 @@
 #include "../../include/rcore.h"
+#include "../../core/allocations.h"
 #include "../../core/covariance.matrix.h"
 #include "../../core/data.table.h"
+#include "../../core/math.functions.h"
+#include "../../core/sets.h"
 #include "../../include/globals.h"
 #include "../../minimal/common.h"
 #include "../../minimal/data.frame.h"
+#include "../../minimal/strings.h"
 #include "../patterns.h"
 #include "../tests.h"
 
+/* return the p-value range, with the separating set as an attribute. */
+static SEXP ast_result_to_SEXP(ast_result res) {
+
+SEXP retval, dsep_set;
+
+  PROTECT(retval = mkRealVec(3, res.pvalue, res.min_pvalue, res.max_pvalue));
+  setAttrib(retval, R_NamesSymbol,
+    mkStringVec(3, "p.value", "min.p.value", "max.p.value"));
+
+  if (res.separated) {
+
+    PROTECT(dsep_set = allocVector(STRSXP, res.ndsep));
+    for (int i = 0; i < res.ndsep; i++)
+      SET_STRING_ELT(dsep_set, i, mkChar(res.dsep[i]));
+    setAttrib(retval, BN_DsepsetSymbol, dsep_set);
+    UNPROTECT(1);
+
+  }/*THEN*/
+  else {
+
+    setAttrib(retval, BN_DsepsetSymbol, R_NilValue);
+
+  }/*ELSE*/
+
+  UNPROTECT(1);
+
+  return retval;
+
+}/*AST_RESULT_TO_SEXP*/
+
+/* user-provided test function, which calls back into R. */
+static ast_result ast_custom(SEXP x, SEXP y, SEXP sx, SEXP fixed, SEXP data,
+    int minsize, int maxsize, double a, SEXP custom_fn, SEXP custom_args,
+    bool debugging) {
+
+int i = 0, j = 0, cursize = 0, nf = length(fixed), *subset = NULL;
+double pvalue = 0, min_pvalue = 1, max_pvalue = 0;
+ast_result retval;
+SEXP sxi;
+
+  for (cursize = imax(1, minsize); cursize <= maxsize; cursize++) {
+
+    /* allocate and initialize the subset. */
+    subset = Calloc1D(cursize + nf, sizeof(int));
+    /* initialize the first subset. */
+    first_subset(subset + nf, cursize, nf);
+    for (i = 0; i < nf; i++)
+      subset[i] = i;
+
+    /* iterate over subsets. */
+    do {
+
+      /* prepare the current subset. */
+      PROTECT(sxi = allocVector(STRSXP, cursize + nf));
+      for (j = 0; j < cursize + nf; j++)
+        SET_STRING_ELT(sxi, j, STRING_ELT(sx, subset[j]));
+
+      /* compute the test statistic and update the p-values. */
+      custom_test_function(x, y, sxi, data, custom_fn, custom_args, &pvalue);
+      update_pvalue_range(pvalue, &min_pvalue, &max_pvalue);
+      /* increment the test counter. */
+      test_counter++;
+
+      if (debugging) {
+
+        int nsx = length(sxi);
+        const char **cond = Calloc1D(nsx, sizeof(char *));
+
+        for (j = 0; j < nsx; j++)
+          cond[j] = CHAR(STRING_ELT(sxi, j));
+        debug_test_outcome(CHAR(STRING_ELT(x, 0)), CHAR(STRING_ELT(y, 0)),
+          cond, nsx, pvalue, a);
+
+        Free1D(cond);
+
+      }/*THEN*/
+
+      /* if the p-value is not significant... */
+      if (pvalue > a) {
+
+        const char **subnames = NULL;
+
+        /* ... collect the labels of the nodes in the separating set... */
+        subnames = Calloc1D(length(sxi), sizeof(char *));
+        for (j = 0; j < length(sxi); j++)
+          subnames[j] = CHAR(STRING_ELT(sxi, j));
+
+        /* ... and return. */
+        retval = ast_result_make(pvalue, min_pvalue, max_pvalue, TRUE,
+                   subnames, length(sxi));
+
+        Free1D(subset);
+        Free1D(subnames);
+
+        UNPROTECT(1);
+        return retval;
+
+      }/*THEN*/
+
+      UNPROTECT(1);
+
+    } while (next_subset(subset + nf, cursize, length(sx) - nf, nf));
+
+    Free1D(subset);
+
+  }/*FOR*/
+
+  return ast_result_make(pvalue, min_pvalue, max_pvalue, FALSE, NULL, 0);
+
+}/*AST_CUSTOM*/
+
+/* all-subsets conditional independence tests, returning the p-value range
+ * and the separating set. */
 SEXP allsubs_test(SEXP x, SEXP y, SEXP sx, SEXP fixed, SEXP data, SEXP test,
-    SEXP alpha, SEXP extra_args, SEXP min, SEXP max, SEXP complete, SEXP debug) {
+    SEXP alpha, SEXP extra_args, SEXP min, SEXP max, SEXP debug) {
 
 int minsize = INT(min), maxsize = INT(max);
 int i = 0, nf = length(fixed);
@@ -16,36 +133,37 @@ double pvalue = 0, min_pvalue = 1, max_pvalue = 0, a = NUM(alpha);
 const char *t = CHAR(STRING_ELT(test, 0));
 bool debugging = isTRUE(debug);
 test_e test_type = test_to_enum(t);
-SEXP xx, yy, zz, cc, res = R_NilValue;
+SEXP xx, yy, zz, res = R_NilValue;
+ast_result r = { 0 };
 
-  /* call indep_test to deal with tests which have no moving parts, that is when
-   * the conditioning set is empty of completely fixed. */
+  /* use indep_test() if the conditioning set is empty or all fixed. */
   if (minsize == 0) {
 
     pvalue = NUM(indep_test(x, y, fixed, data, test, alpha, extra_args,
-                   TRUESEXP, complete));
+                   TRUESEXP, FALSESEXP));
     update_pvalue_range(pvalue, &min_pvalue, &max_pvalue);
 
-    /* increment the test counter. */
-    test_counter++;
+    /* indep_test() already counted this test through utest()/ctest(). */
 
     if (debugging) {
 
-      Rprintf("    > node %s is %s %s %s",
-        CHAR(STRING_ELT(x, 0)),
-        (pvalue > a) ? "independent from" : "dependent on",
-        CHAR(STRING_ELT(y, 0)),
-        (nf > 0) ? "given " : "");
+      const char **cond = Calloc1D(nf, sizeof(char *));
+
       for (i = 0; i < nf; i++)
-        Rprintf("%s ", CHAR(STRING_ELT(fixed, i)));
-      Rprintf("(p-value: %g).\n", pvalue);
+        cond[i] = CHAR(STRING_ELT(fixed, i));
+      debug_test_outcome(CHAR(STRING_ELT(x, 0)), CHAR(STRING_ELT(y, 0)), cond,
+        nf, pvalue, a);
+
+      Free1D(cond);
 
     }/*THEN*/
 
     if (pvalue > a) {
 
-      PROTECT(res = ast_prepare_retval(pvalue, min_pvalue, max_pvalue,
-                         a, NULL, 0));
+      /* the fixed variables separate x and y; report them as the d-sep set. */
+      PROTECT(res = ast_result_to_SEXP(
+                      ast_result_make(pvalue, min_pvalue, max_pvalue, FALSE,
+                        NULL, 0)));
       setAttrib(res, BN_DsepsetSymbol, fixed);
 
       UNPROTECT(1);
@@ -54,10 +172,11 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
     }/*THEN*/
     else {
 
-      /* return even if the variables are not found to be independent, since
-       * there are no more tests left to do. */
+      /* return anyway, there are no more tests to do. */
       if (maxsize == 0)
-        return ast_prepare_retval(pvalue, min_pvalue, max_pvalue, a, NULL, 0);
+        return ast_result_to_SEXP(
+                 ast_result_make(pvalue, min_pvalue, max_pvalue, FALSE, NULL,
+                   0));
 
     }/*ELSE*/
 
@@ -68,20 +187,15 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
   PROTECT(yy = c_dataframe_column(data, y, FALSE, TRUE));
   PROTECT(zz = c_dataframe_column(data, sx, FALSE, TRUE));
 
-  /* extract the missing values indicators. */
-  PROTECT(cc = subset_by_name(complete, 3, y, x, sx));
-
   if (IS_DISCRETE_ASYMPTOTIC_TEST(test_type)) {
 
     /* parametric tests for discrete variables. */
-    tabular dtx = tabular_from_SEXP(xx, 0, 0), dty = tabular_from_SEXP(yy, 0, 0);
-    tabular dtz = tabular_from_SEXP(zz, 0, 0);
-    meta_copy_names(&(dtx.m), 0, xx);
-    meta_copy_names(&(dty.m), 0, yy);
-    meta_copy_names(&(dtz.m), 0, zz);
+    tabular dtx = tabular_from_SEXP(xx, 0, 0, R_NilValue);
+    tabular dty = tabular_from_SEXP(yy, 0, 0, R_NilValue);
+    tabular dtz = tabular_from_SEXP(zz, 0, 0, R_NilValue);
 
-    res = ast_discrete(dtx, dty, dtz, nf, minsize, maxsize, test_type, a,
-            debugging);
+    r = ast_discrete(dtx, dty, dtz, nf, minsize, maxsize, test_type, a,
+          debugging);
 
     FreeTAB(dtx);
     FreeTAB(dty);
@@ -91,52 +205,25 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
   else if ((test_type == COR) || (test_type == ZF) || (test_type == MI_G) ||
            (test_type == MI_G_SH)) {
 
-    /* parametric tests for Gaussian variables. */
-    tabular dt = tabular_from_SEXP(zz, 0, 2);
-    meta_copy_names(&(dt.m), 2, zz);
-    dt.ccol[0] = REAL(VECTOR_ELT(xx, 0));
-    dt.ccol[1] = REAL(VECTOR_ELT(yy, 0));
-    dt.m.names[0] = CHAR(STRING_ELT(x, 0));
-    dt.m.names[1] = CHAR(STRING_ELT(y, 0));
+    /* parametric tests for Gaussian variables, x and y first. */
+    SEXP xyz;
+    PROTECT(xyz = c_dataframe_column_set(data, x, y, sx));
+    tabular dt = tabular_from_SEXP(xyz, 0, 0, R_NilValue);
 
-    if (all_equal(cc, TRUESEXP)) {
-
-      tabular_cache_means(&dt, 0);
-      res = ast_gaustests_complete(dt, nf, minsize, maxsize, a, debugging,
-              test_type);
-
-    }/*THEN*/
-    else {
-
-      res = ast_gaustests_with_missing(dt, nf, minsize, maxsize, a, debugging,
-              test_type);
-
-    }/*ELSE*/
+    r = ast_gaustests(dt, nf, minsize, maxsize, a, debugging, test_type);
 
     FreeTAB(dt);
+    UNPROTECT(1);
 
   }/*THEN*/
   else if (test_type == MI_CG) {
 
     /* conditional linear Gaussian test. */
-    tabular dtx = tabular_from_SEXP(xx, 0, 0), dty = tabular_from_SEXP(yy, 0, 0);
-    tabular dtz = tabular_from_SEXP(zz, 1, 1);
-    meta_copy_names(&(dtx.m), 0, xx);
-    meta_copy_names(&(dty.m), 0, yy);
-    meta_copy_names(&(dtz.m), 2, zz);
+    tabular dtx = tabular_from_SEXP(xx, 0, 0, R_NilValue);
+    tabular dty = tabular_from_SEXP(yy, 0, 0, R_NilValue);
+    tabular dtz = tabular_from_SEXP(zz, 1, 1, R_NilValue);
 
-    if (all_equal(cc, TRUESEXP)) {
-
-      res = ast_micg_complete(dtx, dty, dtz, nf, minsize, maxsize, a,
-              debugging);
-
-    }/*THEN*/
-    else {
-
-      res = ast_micg_with_missing(dtx, dty, dtz, nf, minsize, maxsize, a,
-              debugging);
-
-    }/*ELSE*/
+    r = ast_micg(dtx, dty, dtz, nf, minsize, maxsize, a, debugging);
 
     FreeTAB(dtx);
     FreeTAB(dty);
@@ -146,15 +233,13 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
   else if (IS_DISCRETE_PERMUTATION_TEST(test_type)) {
 
     /* discrete permutation tests. */
-    tabular dtx = tabular_from_SEXP(xx, 0, 0), dty = tabular_from_SEXP(yy, 0, 0);
-    tabular dtz = tabular_from_SEXP(zz, 0, 0);
-    meta_copy_names(&(dtx.m), 0, xx);
-    meta_copy_names(&(dty.m), 0, yy);
-    meta_copy_names(&(dtz.m), 0, zz);
+    tabular dtx = tabular_from_SEXP(xx, 0, 0, R_NilValue);
+    tabular dty = tabular_from_SEXP(yy, 0, 0, R_NilValue);
+    tabular dtz = tabular_from_SEXP(zz, 0, 0, R_NilValue);
     int B = INT(getListElement(extra_args, "B"));
 
-    res = ast_dperm(dtx, dty, dtz, nf, minsize, maxsize, a, test_type, B,
-            IS_SMC(test_type) ? a : 1, debugging);
+    r = ast_dperm(dtx, dty, dtz, nf, minsize, maxsize, a, test_type, B,
+          IS_SMC(test_type) ? a : 1, debugging);
 
     FreeTAB(dtx);
     FreeTAB(dty);
@@ -163,20 +248,18 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
   }/*THEN*/
   else if (IS_CONTINUOUS_PERMUTATION_TEST(test_type)) {
 
-    /* continuous permutation tests. */
-    tabular dt = tabular_from_SEXP(zz, 0, 2);
-    meta_copy_names(&(dt.m), 2, zz);
-    dt.ccol[0] = REAL(VECTOR_ELT(xx, 0));
-    dt.ccol[1] = REAL(VECTOR_ELT(yy, 0));
-    dt.m.names[0] = CHAR(STRING_ELT(x, 0));
-    dt.m.names[1] = CHAR(STRING_ELT(y, 0));
+    /* continuous permutation tests, x and y first. */
+    SEXP xyz;
+    PROTECT(xyz = c_dataframe_column_set(data, x, y, sx));
+    tabular dt = tabular_from_SEXP(xyz, 0, 0, R_NilValue);
     tabular_cache_means(&dt, 0);
     int B = INT(getListElement(extra_args, "B"));
 
-    res = ast_gperm(dt, nf, minsize, maxsize, a, test_type, B,
-            IS_SMC(test_type) ? a : 1, all_equal(cc, TRUESEXP), debugging);
+    r = ast_gperm(dt, nf, minsize, maxsize, a, test_type, B,
+          IS_SMC(test_type) ? a : 1, tabular_is_complete(dt), debugging);
 
     FreeTAB(dt);
+    UNPROTECT(1);
 
   }/*THEN*/
   else if (test_type == CUSTOM_T) {
@@ -185,21 +268,24 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
     SEXP custom_fn = getListElement(extra_args, "fun");
     SEXP custom_args = getListElement(extra_args, "args");
 
-    res = ast_custom(x, y, sx, fixed, data, minsize, maxsize, a, custom_fn,
-            custom_args, debugging);
+    r = ast_custom(x, y, sx, fixed, data, minsize, maxsize, a, custom_fn,
+          custom_args, debugging);
 
   }/*THEN*/
 
-  /* the p-values of the tests performed under minsize == 0 should be considered
-   * when computing the maximum and minimum p-values. */
+  /* include the tests with minsize == 0 in the p-value range. */
   if (minsize == 0) {
 
-    REAL(res)[1] = REAL(res)[1] < min_pvalue ? REAL(res)[1] : min_pvalue;
-    REAL(res)[2] = REAL(res)[2] > max_pvalue ? REAL(res)[2] : max_pvalue;
+    r.min_pvalue = r.min_pvalue < min_pvalue ? r.min_pvalue : min_pvalue;
+    r.max_pvalue = r.max_pvalue > max_pvalue ? r.max_pvalue : max_pvalue;
 
   }/*THEN*/
 
-  UNPROTECT(4);
+  /* build the return value while the separating set is still protected. */
+  res = ast_result_to_SEXP(r);
+  Free1D(r.dsep);
+
+  UNPROTECT(3);
 
   /* catch-all for unknown tests (after deallocating memory.) */
   if (test_type == ENOTEST)
@@ -208,4 +294,3 @@ SEXP xx, yy, zz, cc, res = R_NilValue;
   return res;
 
 }/*ALLSUBS_TEST*/
-

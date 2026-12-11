@@ -1,7 +1,7 @@
 
 # PC algorithm, the stable version.
-pc.stable = function(x, cluster, whitelist, blacklist, test = NULL,
-    alpha = 0.05, ..., max.sx = NULL, debug = FALSE, undirected = FALSE) {
+pc.stable = function(x, cluster, whitelist, blacklist, test,
+    alpha = 0.05, ..., max.sx, debug = FALSE, undirected = FALSE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -11,8 +11,8 @@ pc.stable = function(x, cluster, whitelist, blacklist, test = NULL,
 }#PC.STABLE
 
 # Grow-Shrink frontend.
-gs = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05, ...,
-    max.sx = NULL, debug = FALSE, undirected = FALSE) {
+gs = function(x, cluster, whitelist, blacklist, test, alpha = 0.05, ...,
+    max.sx, debug = FALSE, undirected = FALSE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -21,8 +21,8 @@ gs = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05, ...,
 }#GS
 
 # Incremental Association frontend.
-iamb = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
-    ..., max.sx = NULL, debug = FALSE, undirected = FALSE) {
+iamb = function(x, cluster, whitelist, blacklist, test, alpha = 0.05,
+    ..., max.sx, debug = FALSE, undirected = FALSE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -30,20 +30,9 @@ iamb = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
 
 }#IAMB
 
-# Fast-IAMB frontend.
-fast.iamb = function(x, cluster, whitelist, blacklist, test = NULL,
-    alpha = 0.05, ..., max.sx = NULL, debug = FALSE, undirected = FALSE) {
-
-  bnlearn(data = x, cluster = cluster, whitelist = whitelist,
-    blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
-    max.sx = max.sx, algorithm = "fast.iamb", debug = debug,
-    undirected = undirected)
-
-}#FAST.IAMB
-
 # Inter-IAMB frontend.
-inter.iamb = function(x, cluster, whitelist, blacklist, test = NULL,
-    alpha = 0.05, ...,  max.sx = NULL, debug = FALSE, undirected = FALSE) {
+inter.iamb = function(x, cluster, whitelist, blacklist, test,
+    alpha = 0.05, ...,  max.sx, debug = FALSE, undirected = FALSE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -53,8 +42,8 @@ inter.iamb = function(x, cluster, whitelist, blacklist, test = NULL,
 }#INTER.IAMB
 
 # IAMB-FDR frontend.
-iamb.fdr = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
-    ...,  max.sx = NULL, debug = FALSE, undirected = FALSE) {
+iamb.fdr = function(x, cluster, whitelist, blacklist, test, alpha = 0.05,
+    ...,  max.sx, debug = FALSE, undirected = FALSE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -64,8 +53,8 @@ iamb.fdr = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
 }#IAMB.FDR
 
 # MMPC frontend.
-mmpc = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
-    ..., max.sx = NULL, debug = FALSE, undirected = TRUE) {
+mmpc = function(x, cluster, whitelist, blacklist, test, alpha = 0.05,
+    ..., max.sx, debug = FALSE, undirected = TRUE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -75,8 +64,8 @@ mmpc = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
 }#MMPC
 
 # Semi-Interleaved HITON-PC.
-si.hiton.pc = function(x, cluster, whitelist, blacklist, test = NULL,
-    alpha = 0.05, ..., max.sx = NULL, debug = FALSE, undirected = TRUE) {
+si.hiton.pc = function(x, cluster, whitelist, blacklist, test,
+    alpha = 0.05, ..., max.sx, debug = FALSE, undirected = TRUE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -86,8 +75,8 @@ si.hiton.pc = function(x, cluster, whitelist, blacklist, test = NULL,
 }#SI.HITON.PC
 
 # Hybrid PC.
-hpc = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
-    ..., max.sx = NULL, debug = FALSE, undirected = TRUE) {
+hpc = function(x, cluster, whitelist, blacklist, test, alpha = 0.05,
+    ..., max.sx, debug = FALSE, undirected = TRUE) {
 
   bnlearn(data = x, cluster = cluster, whitelist = whitelist,
     blacklist = blacklist, test = test, alpha = alpha, extra.args = list(...),
@@ -96,7 +85,7 @@ hpc = function(x, cluster, whitelist, blacklist, test = NULL, alpha = 0.05,
 }#HPC
 
 # ARACNE frontend.
-aracne = function(x, whitelist, blacklist, mi = NULL, debug = FALSE) {
+aracne = function(x, whitelist, blacklist, mi, debug = FALSE) {
 
   mi.matrix(data = x, whitelist = whitelist, blacklist = blacklist,
     algorithm = "aracne", mi = mi, debug = debug)
@@ -104,7 +93,7 @@ aracne = function(x, whitelist, blacklist, mi = NULL, debug = FALSE) {
 }#ARACNE
 
 # Chow-Liu frontend.
-chow.liu  = function(x, whitelist, blacklist, mi = NULL, debug = FALSE) {
+chow.liu  = function(x, whitelist, blacklist, mi, debug = FALSE) {
 
   mi.matrix(data = x, whitelist = whitelist, blacklist = blacklist,
     algorithm = "chow.liu", mi = mi, debug = debug)
@@ -112,7 +101,7 @@ chow.liu  = function(x, whitelist, blacklist, mi = NULL, debug = FALSE) {
 }#CHOW.LIU
 
 # Hill Climbing greedy search frontend.
-hc = function(x, start = NULL, whitelist, blacklist, score = NULL, ...,
+hc = function(x, start, whitelist, blacklist, score, ...,
     debug = FALSE, restart = 0, perturb = 1, max.iter = Inf, maxp = Inf,
     optimized = TRUE) {
 
@@ -124,14 +113,14 @@ hc = function(x, start = NULL, whitelist, blacklist, score = NULL, ...,
 }#HC
 
 # TABU list greedy search frontend.
-tabu = function(x, start = NULL, whitelist, blacklist, score = NULL, ...,
-    debug = FALSE, tabu = 10, max.tabu = tabu, max.iter = Inf, maxp = Inf,
-    optimized = TRUE) {
+tabu = function(x, start, whitelist, blacklist, score, ...,
+    debug = FALSE, tabu = 10, max.tabu = tabu, restart = 0, perturb = 1,
+    max.iter = Inf, maxp = Inf, optimized = TRUE) {
 
   greedy.search(data = x, start = start, whitelist = whitelist,
     blacklist = blacklist, score = score, algorithm = "tabu", debug = debug,
     ..., max.iter = max.iter, tabu = tabu, max.tabu = max.tabu,
-    maxp = maxp, optimized = optimized)
+    restart = restart, perturb = perturb, maxp = maxp, optimized = optimized)
 
 }#TABU
 
@@ -167,8 +156,8 @@ h2pc = function(x, whitelist, blacklist, restrict.args = list(),
 }#H2PC
 
 # Frontend for the Markov blanket learning algorithms.
-learn.mb = function(x, node, method, whitelist, blacklist, start = NULL,
-    test = NULL, alpha = 0.05, ..., max.sx = NULL, debug = FALSE) {
+learn.mb = function(x, node, method, whitelist, blacklist, start,
+    test, alpha = 0.05, ..., max.sx, debug = FALSE) {
 
   mb.backend(data = x, target = node, algorithm = method, whitelist = whitelist,
     blacklist = blacklist, start = start, test = test, alpha = alpha,
@@ -177,8 +166,8 @@ learn.mb = function(x, node, method, whitelist, blacklist, start = NULL,
 }#LEARN.MB
 
 # Frontend for causal discovery learning algorithms.
-learn.nbr = function(x, node, method, whitelist, blacklist, test = NULL,
-    alpha = 0.05, ..., max.sx = NULL, debug = FALSE) {
+learn.nbr = function(x, node, method, whitelist, blacklist, test,
+    alpha = 0.05, ..., max.sx, debug = FALSE) {
 
   nbr.backend(data = x, target = node, algorithm = method,
     whitelist = whitelist, blacklist = blacklist, test = test, alpha = alpha,
@@ -197,11 +186,18 @@ naive.bayes = function(x, training, explanatory) {
 
 # tree-augmented naive Bayes frontend.
 tree.bayes = function(x, training, explanatory, whitelist, blacklist,
-    mi = NULL, root = NULL, debug = FALSE) {
+    mi, root, debug = FALSE) {
+
+  # pass along only the optional arguments that were actually specified.
+  expand = list()
+  if (!missing(mi))
+    expand$estimator = mi
+  if (!missing(root))
+    expand$root = root
 
   bayesian.classifier(data = x, training = training, explanatory = explanatory,
     algorithm = "tree.bayes", whitelist = whitelist, blacklist = blacklist,
-    expand = list(estimator = mi, root = root), debug = debug)
+    expand = expand, debug = debug)
 
 }#TREE.BAYES
 

@@ -1,4 +1,31 @@
 
+# open the file or the connection to write to.
+foreign.connection = function(file) {
+
+  if (is(file, "connection")) {
+
+    # leave the connection as it was found, open or closed.
+    if (isOpen(file))
+      return(list(fd = file, close = FALSE))
+
+    open(file, open = "w")
+
+    return(list(fd = file, close = TRUE))
+
+  }#THEN
+  else if (is.string(file)) {
+
+    return(list(fd = file(description = file, open = "w"), close = TRUE))
+
+  }#THEN
+  else {
+
+    stop("file must be a connection object or a character string.")
+
+  }#ELSE
+
+}#FOREIGN.CONNECTION
+
 # dump a bn.fit object into a BIF/DSC/NET file.
 write.foreign.backend = function(fd, fitted, format = "bif") {
 
@@ -76,7 +103,7 @@ bif.write.probabilities = function(node, nlevels, cpt, parents, fd) {
 
   if (length(parents) == 0) {
 
-    probs = paste(format(cpt, nsmall = 1), collapse = ", ")
+    probs = paste(format(cpt, digits = 15, nsmall = 1), collapse = ", ")
 
     cat("probability (", node, ") {\n", file = fd)
     cat("  table", paste(probs, ";\n", sep = ""), file = fd)
@@ -102,7 +129,7 @@ bif.write.probabilities = function(node, nlevels, cpt, parents, fd) {
       if (all(is.na(probs)))
         probs = rep(1, length(probs))/length(probs)
 
-      probs = paste(format(probs, nsmall = 1), collapse = ", ")
+      probs = paste(format(probs, digits = 15, nsmall = 1), collapse = ", ")
       cat(" ", configs[i], paste(probs, ";\n", sep = ""), file = fd)
 
     }#FOR
@@ -124,7 +151,7 @@ net.write.probabilities = function(node, nlevels, cpt, parents, fd) {
 
   if (length(parents) == 0) {
 
-    probs = paste(format(cpt, nsmall = 1))
+    probs = paste(format(cpt, digits = 15, nsmall = 1))
 
     cat("potential (", node, ") \n{\n", file = fd)
     cat("  data = (", probs, ");\n}\n", file = fd)
@@ -153,7 +180,8 @@ net.write.probabilities = function(node, nlevels, cpt, parents, fd) {
       if (all(is.na(temp.probs)))
         temp.probs = rep(1, length(temp.probs))/length(temp.probs)
 
-      probs[i] = paste(format(temp.probs, nsmall = 1), collapse = " ")
+      probs[i] =
+        paste(format(temp.probs, digits = 15, nsmall = 1), collapse = " ")
       probs[i] = paste("(", probs[i], ")", sep = "")
 
     }#FOR
@@ -188,7 +216,7 @@ dsc.write.probabilities = function(node, nlevels, cpt, parents, fd) {
 
   if (length(parents) == 0) {
 
-    probs = paste(format(cpt, nsmall = 1), collapse = ", ")
+    probs = paste(format(cpt, digits = 15, nsmall = 1), collapse = ", ")
 
     cat("probability (", node, ") {\n", file = fd)
     cat("  ", paste(probs, ";\n", sep = ""), file = fd)
@@ -211,7 +239,7 @@ dsc.write.probabilities = function(node, nlevels, cpt, parents, fd) {
       if (all(is.na(probs)))
         probs = rep(1, length(probs))/length(probs)
 
-      probs = paste(format(probs, nsmall = 1), collapse = ", ")
+      probs = paste(format(probs, digits = 15, nsmall = 1), collapse = ", ")
       cat(" ", configs[i], ":", paste(probs, ";\n", sep = ""), file = fd)
 
     }#FOR

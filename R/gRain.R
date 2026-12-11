@@ -114,6 +114,8 @@ from.grain.to.bn.fit.with.evidence = function(x) {
   if (is.null(ev))
     return(from.grain.to.bn.fit(x))
 
+  # soft evidence reweights the distribution of a node, hard evidence fixes it.
+  hard.evidence = ev$nodes[ev$is_hard]
   # absorb the evidence into the potentials, otherwise any query involving
   # evidence nodes just fails silently.
   x = gRain::absorbEvidence(x)
@@ -131,36 +133,24 @@ from.grain.to.bn.fit.with.evidence = function(x) {
 
     cpt.dimensions = c(node, parents)
 
-    if (any(cpt.dimensions %in% ev$nodes)) {
+    if (node %in% hard.evidence) {
 
-      if (node %in% ev$nodes) {
+      # hard evidence gives a zero-one distribution.
+      prob[] = ev$evi_weight[[which(node == ev$nodes)]]
+      propagated = prob
 
-        prob[] = ev$evi_weight[[which(node == ev$nodes)]]
-        propagated = prob
+    }#THEN
+    else if (length(parents) == 0) {
 
-      }#THEN
-      else {
-
-        propagated =
-          grain.query(x, nodes = cpt.dimensions, type = "conditional")
-
-      }#ELSE
+      propagated =
+        as.table(grain.query(x, nodes = node, type = "marginal")[[node]])
+      propagated = cptattr(propagated)
 
     }#THEN
     else {
 
-      if (length(parents) == 0) {
-
-        propagated =
-          cptattr(grain.query(x, nodes = node, type = "marginal")[[node]])
-
-      }#THEN
-      else {
-
-        propagated =
-          grain.query(x, nodes = cpt.dimensions, type = "conditional")
-
-      }#ELSE
+      propagated =
+        as.table(grain.query(x, nodes = cpt.dimensions, type = "conditional"))
 
     }#ELSE
 

@@ -26,8 +26,7 @@ counts2d joint = { 0 };
   if (joint.nobs == 0)
     goto free_and_return;
 
-  /* if there are less than 5 observations per cell on average, assume the
-   * test does not have enough power and return independence. */
+  /* fewer than 5 observations per cell: too little power, independence. */
   if ((test == MI_ADF) || (test == X2_ADF))
     if (joint.nobs < 5 * joint.llx * joint.lly)
       goto free_and_return;
@@ -50,7 +49,7 @@ free_and_return:
 
 }/*C_CHISQTEST*/
 
-/* conditional mutual information, to be used in C code. */
+/* conditional parametric asymptotic tests for categorical data. */
 double c_cchisqtest(int *xx, int llx, int *yy, int lly, int *zz, int llz,
     int num, double *df, test_e test, bool scale) {
 
@@ -63,14 +62,14 @@ counts3d joint = { 0 };
 
   /* compute the degrees of freedom. */
   if (df)
-    *df = discrete_cdf(test, joint.ni, joint.llx, joint.nj, joint.lly, joint.llz);
+    *df = discrete_cdf(test, joint.ni, joint.llx, joint.nj, joint.lly,
+            joint.llz);
 
   /* if there are no complete data points, return independence. */
   if (joint.nobs == 0)
     goto free_and_return;
 
-  /* if there are less than 5 observations per cell on average, assume the
-   * test does not have enough power and return independence. */
+  /* fewer than 5 observations per cell: too little power, independence. */
   if ((test == MI_ADF) || (test == X2_ADF))
     if (joint.nobs < 5 * joint.llx * joint.lly * joint.llz)
       goto free_and_return;
@@ -106,7 +105,7 @@ long double res = 0;
 
 }/*MI_KERNEL*/
 
-/* midified mutual information for Hartemink's discretization. */
+/* modified mutual information for Hartemink's discretization. */
 double mi_kernel_collapsed(counts2d table, int k) {
 
 long double res = 0;
@@ -177,9 +176,9 @@ long double expected = 0, res = 0;
     for (int i = 0; i < table.llx; i++)
       for (int j = 0; j < table.lly; j++) {
 
-       expected = table.ni[k][i] * (double)table.nj[k][j] / table.nk[k];
+        expected = table.ni[k][i] * (double)table.nj[k][j] / table.nk[k];
 
-       if (expected != 0)
+        if (expected != 0)
           res += (table.n[k][i][j] - expected) *
                  (table.n[k][i][j] - expected) / expected;
 

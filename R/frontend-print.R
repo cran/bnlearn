@@ -229,7 +229,7 @@ print.bn.fit.dnode = function(x, perm, ...) {
 
     check.nodes(perm[perm != x$node], graph = c(x$node, x$parents),
       min.nodes = length(x$parents), max.nodes = length(x$parents))
-    if (x$node %!in% perm)
+    if (x$node %notin% perm)
       perm = c(x$node, perm)
 
   }#THEN
@@ -386,7 +386,7 @@ print.bn.kcv = function(x, print.loss = TRUE, ...) {
 
   }#ELSE
 
-  if (a$method == "k-fold") {
+  if (a$method %in% c("k-fold", "custom-folds")) {
 
     wcat("number of folds", length(x))
 

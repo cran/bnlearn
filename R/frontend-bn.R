@@ -7,7 +7,7 @@ residuals.bn = sigma.bn = fitted.bn = coef.bn = function(object, ...) {
 }#RESIDUALS.BN
 
 # get the number of parameters of the bayesian network.
-nparams = function(x, data, estimator = NULL, debug = FALSE) {
+nparams = function(x, data, estimator, debug = FALSE) {
 
   check.bn.or.fit(x)
   check.logical(debug)
@@ -106,6 +106,16 @@ sid = function(learned, true, debug = FALSE) {
   if (!learned.is.dag && !learned.is.cpdag)
     stop("'learned' is neither a DAG nor a valid CPDAG.")
 
+  # trying to extend a skeleton (as opposed to a CPDAG) is probably not
+  # meaningful.
+  if (!true.is.dag && !is.null(true$learning$undirected) && true$learning$undirected)
+    warning(deparse(substitute(true)), " is just a skeleton (no arc directions ",
+      "have been learned) and trying to extend it is probably wrong.")
+  if (!learned.is.dag && !is.null(learned$learning$undirected) &&
+      learned$learning$undirected)
+    warning(deparse(substitute(learned)), " is just a skeleton (no arc directions ",
+      "have been learned) and trying to extend it is probably wrong.")
+
   # the nodes must be stored in the same order to ensure consistency.
   learned$nodes = learned$nodes[names(true$nodes)]
 
@@ -191,9 +201,20 @@ cpdag = function(x, wlbl = FALSE, debug = FALSE) {
     stop("illegal arcs present in the graph.")
   # if whitelist and blacklist are to be enforced, check that they are
   # consistent with the graph.
-  if (wlbl)
-    if (any(which.listed(x$arcs, x$learning$blacklist)))
-      stop("blacklisted arcs present in the graph.")
+  if (wlbl) {
+
+    diff = check.arcs.vs.lists(x$arcs, whitelist = x$learning$whitelist,
+             blacklist = x$learning$blacklist)
+
+    if (any(diff$blacklist))
+      stop("blacklisted arcs present in the graph: ",
+        arcs.to.string(x$arcs[diff$blacklist, , drop = FALSE]), ".")
+    if (any(diff$whitelist))
+      stop("whitelisted arcs missing from the graph: ",
+        arcs.to.string(x$learning$whitelist[diff$whitelist, , drop = FALSE]),
+        ".")
+
+  }#THEN
 
   cpdag.backend(x = x, wlbl = wlbl, debug = debug)
 
@@ -209,8 +230,8 @@ cextend = function(x, strict = TRUE, debug = FALSE) {
   if (!is.acyclic(x$arcs, names(x$nodes), directed = TRUE))
     stop("the specified network contains cycles.")
   # if the graph was learned from data, check whether arc directions have been
-  # learned at all; trying to extend a skeleton (instead of a CPDAG) is probably
-  # not meaningful.
+  # learned at all; trying to extend a skeleton (as opposed to a CPDAG) is
+  # probably not meaningful.
   if (!is.null(x$learning$undirected) && x$learning$undirected)
     warning(deparse(substitute(x)), " is just a skeleton (no arc directions ",
       "have been learned) and trying to extend it is probably wrong.")
@@ -237,10 +258,12 @@ cextend.all = function(x, debug = FALSE) {
   # the graph must be acyclic to have any consistent extension.
   if (!is.acyclic(arcs = x$arcs, nodes = names(x$nodes), directed = TRUE))
     stop("the graph 'x' contains directed cycles.")
+  # trying to extend a skeleton (as opposed to a CPDAG) is probably not
+  # meaningful.
+  if (!is.null(x$learning$undirected) && x$learning$undirected)
+    warning(deparse(substitute(x)), " is just a skeleton (no arc directions ",
+      "have been learned) and trying to extend it is probably wrong.")
 
-  # a valid CPDAG uses the dedicated enumerator; a PDAG or MPDAG (a graph that
-  # carries background knowledge, that is, directed arcs which are not all
-  # compelled) uses the bucket enumerator, which checks its own extendability.
   if (valid.cpdag.backend(x))
     cextend.all.backend(x = x, debug = debug)
   else
@@ -253,6 +276,7 @@ colliders = function(x, arcs = FALSE, debug = FALSE) {
 
   check.bn.or.fit(x)
   check.logical(arcs)
+  check.logical(debug)
 
   # go back to the network structure if needed.
   if (is(x, "bn.fit"))
@@ -268,6 +292,7 @@ unshielded.colliders = function(x, arcs = FALSE, debug = FALSE) {
 
   check.bn.or.fit(x)
   check.logical(arcs)
+  check.logical(debug)
 
   # go back to the network structure if needed.
   if (is(x, "bn.fit"))
@@ -283,6 +308,7 @@ shielded.colliders = function(x, arcs = FALSE, debug = FALSE) {
 
   check.bn.or.fit(x)
   check.logical(arcs)
+  check.logical(debug)
 
   # go back to the network structure if needed.
   if (is(x, "bn.fit"))
@@ -304,7 +330,7 @@ vstructs = function(x, arcs = FALSE, debug = FALSE) {
 
 }#VSTRUCTS
 
-# reconstruct the equivalence class of a network.
+# construct the moral graph of a network.
 moral = function(x, debug = FALSE) {
 
   check.bn.or.fit(x)
@@ -325,24 +351,32 @@ dsep = function(bn, x, y, z) {
   # check the sets of nodes.
   check.nodes(x, graph = bn, max.nodes = 1)
   check.nodes(y, graph = bn, max.nodes = 1)
-  if (missing(z))
+  if (missing(z) || is.null(z))
     z = c()
   else
     check.nodes(z, graph = bn, min.nodes = 0)
 
+  # save the label of the graph for the warning and error messages.
+  label = deparse(substitute(bn))
   # go back to the network structure if needed.
   if (is(bn, "bn.fit"))
     bn = bn.net(bn)
+  # d-separation is only defined for acyclic graphs.
+  if (!is.acyclic(bn$arcs, names(bn$nodes), directed = TRUE))
+    stop("the specified network contains cycles.")
   # if the graph is not directed, take it as a CPDAG and extend it.
   if (!is.completely.directed(bn)) {
 
-    # trying to extend a skeleton (instead of a CPDAG) is probably not
+    # trying to extend a skeleton (as opposed to a CPDAG) is probably not
     # meaningful.
     if (!is.null(bn$learning$undirected) && bn$learning$undirected)
-      warning(deparse(substitute(x)), " is just a skeleton (no arc directions ",
+      warning(label, " is just a skeleton (no arc directions ",
         "have been learned) and trying to extend it is probably wrong.")
 
     bn = cpdag.extension(bn)
+
+    if (!is.completely.directed(bn))
+      stop("no consistent extension of ", label, " is possible.")
 
   }#THEN
 

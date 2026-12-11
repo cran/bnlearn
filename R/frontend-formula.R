@@ -15,6 +15,7 @@ modelstring = function(x) {
 # set a specific network structure with the model string.
 "modelstring<-" = function(x, debug = FALSE, value) {
 
+  check.bn(x)
   check.modelstring(value)
   check.logical(debug)
 
@@ -34,12 +35,12 @@ as.character.bn = function(x, ...) {
 }#AS.CHARACTER.BN
 
 # generate an object of class bn from a model string.
-model2network = function(string, ordering = NULL, debug = FALSE) {
+model2network = function(string, ordering, debug = FALSE) {
 
   # check string's class and format.
   check.modelstring(string)
   # check the node ordering; NULL is ok this time, it lets the backend decide.
-  if (!is.null(ordering))
+  if (!missing(ordering) && !is.null(ordering))
     check.nodes(ordering)
 
   check.logical(debug)
@@ -47,7 +48,7 @@ model2network = function(string, ordering = NULL, debug = FALSE) {
   result = model2network.backend(string, node.order = ordering, debug = debug)
 
   # check the node ordering again now that the graph is built.
-  if (!is.null(ordering)) {
+  if (!missing(ordering) && !is.null(ordering)) {
 
     check.nodes(ordering, graph = result, min.nodes = length(result$nodes),
       max.nodes = length(result$nodes))

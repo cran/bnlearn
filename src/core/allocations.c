@@ -1,5 +1,6 @@
 #include "../include/rcore.h"
 #include "allocations.h"
+#include <stdint.h>
 
 void *Calloc1D(size_t R, size_t size) {
 
@@ -19,6 +20,18 @@ void *p = NULL;
 
 void *Realloc1D(void *p, size_t R, size_t size) {
 
+  /* realloc() to zero size is implementation-defined, free explicitly. */
+  if (R == 0) {
+
+    free(p);
+    return NULL;
+
+  }/*THEN*/
+
+  /* unlike calloc(), realloc() does not check the size for overflows. */
+  if ((size > 0) && (R > SIZE_MAX / size))
+    error("unable to reallocate a %llu array.", (unsigned long long)R);
+
   p = realloc(p, R * size);
 
   if (!p)
@@ -32,7 +45,7 @@ void BN_Free1D(void *p) {
 
   free(p);
 
-}/*FREE1D*/
+}/*BN_FREE1D*/
 
 void **Calloc2D(size_t R, size_t C, size_t size) {
 
@@ -45,7 +58,7 @@ void **p = NULL;
 
   p = Calloc1D(R, sizeof(void *));
 
-  for (int i = 0; i < R; i++)
+  for (size_t i = 0; i < R; i++)
     p[i] = Calloc1D(C, size);
 
   return p;
@@ -54,11 +67,15 @@ void **p = NULL;
 
 void BN_Free2D(void **p, size_t R) {
 
-  for (int i = 0; i < R; i++)
+  /* like free(), do nothing when passed a NULL pointer. */
+  if (!p)
+    return;
+
+  for (size_t i = 0; i < R; i++)
     free(p[i]);
   free(p);
 
-}/*FREE2D*/
+}/*BN_FREE2D*/
 
 void ***Calloc3D(size_t R, size_t C, size_t L, size_t size) {
 
@@ -70,7 +87,7 @@ void ***p = NULL;
         (unsigned long long)R, (unsigned long long)C, (unsigned long long)L);
 
   p = Calloc1D(R, sizeof(void *));
-  for (int i = 0; i < R; i++)
+  for (size_t i = 0; i < R; i++)
     p[i] = Calloc2D(C, L, size);
 
   return p;
@@ -79,9 +96,13 @@ void ***p = NULL;
 
 void BN_Free3D(void ***p, size_t R, size_t C) {
 
-  for (int i = 0; i < R; i++)
+  /* like free(), do nothing when passed a NULL pointer. */
+  if (!p)
+    return;
+
+  for (size_t i = 0; i < R; i++)
     BN_Free2D(p[i], C);
   free(p);
 
-}/*FREE3D*/
+}/*BN_FREE3D*/
 

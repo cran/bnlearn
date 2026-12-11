@@ -1,9 +1,8 @@
 #include "../include/rcore.h"
-#include "../math/linear.algebra.h"
 #include "scores.h"
 
-/* regret approximation for large N */
-double regret_fn_szp1(double N, double K) {
+/* regret approximation for large N. */
+static double regret_fn_szp1(double N, double K) {
 
 double hK   = 0.5 * K;
 double hK_h = hK - 0.5;
@@ -19,8 +18,8 @@ double gamma_ratio_term = M_SQRT1_2 - gamma_ratio * K/3/sqrt(N);
 
 }/*REGRET_FN_SZP1*/
 
-/* regret approximation for large K */
-double regret_fn_szp2(double N, double K) {
+/* regret approximation for large K. */
+static double regret_fn_szp2(double N, double K) {
 
 double a = K/N;
 double Ca = 0.5 * (1 + sqrt(1 + 4/a));
@@ -29,7 +28,7 @@ double Ca = 0.5 * (1 + sqrt(1 + 4/a));
 
 }/*REGRET_FN_SZP2*/
 
-/* allocate and fill the regret table. */
+/* NML regret of a multinomial with 'k' levels and 'n' observations. */
 double nml_regret(double n, double k) {
 
   if (n == 1) {

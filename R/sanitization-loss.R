@@ -2,7 +2,7 @@
 # check loss functions' labels.
 check.loss = function(loss, data, bn) {
 
-  if (!is.null(loss)) {
+  if (!missing(loss) && !is.null(loss)) {
 
     # check the loss function.
     check.label(loss, choices = loss.functions, labels = loss.labels,
@@ -10,7 +10,7 @@ check.loss = function(loss, data, bn) {
 
     if (loss %in% classifiers.loss.functions) {
 
-      if ((is.character(bn) && (bn %!in% classification.algorithms)) ||
+      if ((is.character(bn) && (bn %notin% classification.algorithms)) ||
           (!is.character(bn) && !is(bn, available.classifiers)))
         stop("loss function '", loss, "' may only be used with classifiers.")
 
@@ -101,14 +101,14 @@ check.loss.target = function(target, loss, data, bn, nodes) {
 
   if (!is.null(target)) {
 
-    if (!is.string(target) || (target %!in% nodes))
+    if (!is.string(target) || (target %notin% nodes))
       stop("target node must be a single, valid node label for the network.")
 
     # check the target has the right data type.
     if (loss %in% c("cor", "mse"))
       if (!is(data[, target], "numeric"))
         stop("the target node must be a continuous variable.")
-    if (loss %in% c("pred", "pred-exact", "f1"))
+    if (loss %in% c("pred", "pred-exact", "f1", "auroc"))
       if (!is(data[, target], "factor"))
         stop("the target node must be a factor.")
 

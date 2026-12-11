@@ -4,7 +4,7 @@ bn.fit.qqplot = function(fitted, xlab = "Theoretical Quantiles",
     ylab = "Sample Quantiles", main, ...) {
 
   if (!is(fitted, c("bn.fit", "bn.fit.gnode", "bn.fit.cgnode")))
-    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' and 'bn.fit.cgnode'.")
+    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' or 'bn.fit.cgnode'.")
 
   if (missing(main)) {
 
@@ -27,7 +27,7 @@ bn.fit.histogram = function(fitted, density = TRUE, xlab = "Residuals",
     ylab = ifelse(density, "Density", ""), main, ...) {
 
   if (!is(fitted, c("bn.fit", "bn.fit.gnode", "bn.fit.cgnode")))
-    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' and 'bn.fit.cgnode'.")
+    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' or 'bn.fit.cgnode'.")
 
   if (missing(main)) {
 
@@ -51,7 +51,7 @@ bn.fit.xyplot = function(fitted, xlab = "Fitted values", ylab = "Residuals",
     main, ...) {
 
   if (!is(fitted, c("bn.fit", "bn.fit.gnode", "bn.fit.cgnode")))
-    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' and 'bn.fit.cgnode'.")
+    stop("fitted must be an object of class 'bn.fit', 'bn.fit.gnode' or 'bn.fit.cgnode'.")
 
   if (missing(main)) {
 

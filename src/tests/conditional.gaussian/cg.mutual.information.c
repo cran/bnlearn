@@ -4,34 +4,53 @@
 #include "../../scores/scores.h"
 #include "../../tests/tests.h"
 
-/* unconditional mutual information, to be used in C code. */
-double c_micg(double *yy, double ym, double ysd, int *xx, int llx, int num,
-    double *df) {
+/* unconditional mutual information, optionally skipping incomplete cases. */
+double c_micg(double *yy, int *xx, int llx, int num, double *df,
+    int *ncomplete, bool missing) {
 
-int i = 0, *ni = NULL;
-double lognum = 0, logden = 0, *mu = NULL, *sd = NULL;
-
-  /* compute the denominator (model under the null). */
-  for (i = 0; i < num; i++)
-    logden += dnorm(yy[i], ym, ysd, TRUE);
+int i = 0, nc = 0, *ni = NULL;
+double lognum = 0, logden = 0, res = 0, ym = 0, ysd = 0;
+double *mu = NULL, *sd = NULL;
+long double sum = 0, sse = 0;
 
   mu = Calloc1D(llx, sizeof(double));
   sd = Calloc1D(llx, sizeof(double));
   ni = Calloc1D(llx, sizeof(int));
 
-  /* compute the conditional means and variances. */
+  /* marginal and per-level means and counts. */
   for (i = 0; i < num; i++) {
 
+    if (missing && (ISNAN(yy[i]) || (xx[i] == NA_INTEGER)))
+      continue;
+
+    sum += yy[i];
     mu[xx[i] - 1] += yy[i];
     ni[xx[i] - 1]++;
+    nc++;
 
   }/*FOR*/
+
+  /* with no complete data points, or just one, return independence. */
+  if (nc <= 1)
+    goto free_and_return;
+
+  ym = (double)(sum / nc);
   for (i = 0; i < llx; i++)
     mu[i] /= ni[i];
 
-  for (i = 0; i < num; i++)
+  /* marginal and per-level variances (matching c_sse() on complete data). */
+  for (i = 0; i < num; i++) {
+
+    if (missing && (ISNAN(yy[i]) || (xx[i] == NA_INTEGER)))
+      continue;
+
+    sse += (yy[i] - ym) * (yy[i] - ym);
     sd[xx[i] - 1] += (yy[i] - mu[xx[i] - 1]) * (yy[i] - mu[xx[i] - 1]);
-  for (i = 0; i < llx; i++ ){
+
+  }/*FOR*/
+
+  ysd = sqrt((double)sse / (nc - 1));
+  for (i = 0; i < llx; i++) {
 
     if (ni[i] == 0)
       sd[i] = NA_REAL;
@@ -42,14 +61,25 @@ double lognum = 0, logden = 0, *mu = NULL, *sd = NULL;
 
   }/*FOR*/
 
-  /* compute the numerator (model under the alternative). */
-  for (i = 0; i < num; i++)
+  /* the denominator (null) and numerator (alternative) log-likelihoods. */
+  for (i = 0; i < num; i++) {
+
+    if (missing && (ISNAN(yy[i]) || (xx[i] == NA_INTEGER)))
+      continue;
+
+    logden += dnorm(yy[i], ym, ysd, TRUE);
     lognum += dnorm(yy[i], mu[xx[i] - 1], sd[xx[i] - 1], TRUE);
 
-  /* the discrete variable is a parent of the continuous variable, then the
-   * number of parameters is equal to one mean and one variance for each
-   * level of the discrete variable; and the degrees of freedom of the test
-   * are smaller by the one mean and variance under the null. */
+  }/*FOR*/
+
+  /* single-observation levels have zero variance: singular alternative. */
+  res = (R_FINITE(logden) && R_FINITE(lognum)) ? (lognum - logden) / nc : 0;
+
+free_and_return:
+  if (ncomplete)
+    *ncomplete = nc;
+
+  /* one mean and one variance for each level, minus those under the null. */
   if (df)
     *df = 2 * (llx - 1);
 
@@ -57,7 +87,7 @@ double lognum = 0, logden = 0, *mu = NULL, *sd = NULL;
   Free1D(sd);
   Free1D(ni);
 
-  return (lognum - logden) / num;
+  return res;
 
 }/*C_MICG*/
 
@@ -68,17 +98,19 @@ double c_cmicg(double *yy, double **xx, int nx, int **zz, int nz, int *z0,
 double logden = 0, lognum = 0;
 int *z1 = NULL, nz1 = 0;
 
+  /* zz must contain z0 (zz[0] is the added variable), or the statistic is
+   * wrong and asymmetric. */
+
   if (!zz) {
 
     /* compute the denominator (model under the null). */
     logden = c_fast_ccgloglik(yy, xx + 1, nx - 1, num, z0, nz0);
+
     /* compute the numerator (model under the alternative). */
     lognum = c_fast_ccgloglik(yy, xx, nx, num, z0, nz0);
 
-    /* one regression coefficient for each conditioning level is added
-     * (and there are no new standard errors since there are no new discrete
-     * parents); if all conditioning variables are continuous that's just
-     * one global regression coefficient. */
+    /* one regression coefficient for each conditioning level (just one if they
+     * are all continuous); no new standard errors. */
     if (df)
       *df = (nz0 == 0) ? 1 : nz0;
 
@@ -87,39 +119,38 @@ int *z1 = NULL, nz1 = 0;
 
     /* compute the denominator (model under the null). */
     logden = c_fast_ccgloglik(yy, xx, nx, num, z0, nz0);
+
     /* compute the numerator (model under the alternative). */
     z1 = Calloc1D(num, sizeof(int));
     c_fast_config(zz, num, nz, nlvls, z1, &nz1, 1);
     lognum = c_fast_ccgloglik(yy, xx, nx, num, z1, nz1);
     Free1D(z1);
 
-    /* for each additional configuration of the discrete conditioning
-     * variables plus the discrete yptr, one whole set of regression
-     * coefficients (plus the intercept and the standard error) is added.
-     * under H0: llz * (ngp + 2) vs under H1: (lly * llz) * (ngp + 2). */
+    /* a full regression for each additional configuration: llz * (ngp + 2)
+     * under H0, (lly * llz) * (ngp + 2) under H1. */
     if (df)
       *df = (nlvls[0] - 1) * ((nz0 == 0) ? 1 : nz0) * (nx + 2);
 
   }/*ELSE*/
 
-  /* if the null model is singular, the alternative model is even more singular
-   * so it should always be rejected. */
+  /* if the null model is singular, so is the alternative: reject it. */
   return (R_FINITE(logden) && R_FINITE(lognum)) ? (lognum - logden) / num : 0;
 
 }/*C_CMICG*/
 
-/* conditional mutual information between two discrete variables, conditional
- * on both discrete and continuous variables. */
+/* mutual information between two discrete variables, given mixed ones. */
 double c_cmicg_unroll(int *xx, int llx, int *yy, int lly, int *zz, int llz,
     double **gp, int ngp, double *df, int num) {
 
 int i = 0, llz2 = 0, tlvls[2] = {0, 0};
 int *tt[2] = {NULL, NULL}, *zz2 = NULL;
+int *dcols[2] = {NULL, NULL}, dlvls[2] = {0, 0};
 double logden = 0, lognum = 0;
 
   if (!zz) {
 
-    /* no discrete conditioning variables, reuse yy the denominator. */
+    /* no discrete conditioning variables: the configurations of 'yy' alone
+     * go in the numerator. */
     zz2 = yy;
     llz2 = lly;
 
@@ -142,118 +173,32 @@ double logden = 0, lognum = 0;
 
   }/*ELSE*/
 
-  /* iterate over the continuous variables using the chain rule; using only the
-   * first variable xx for the numerator and both xx and yy for the denominator. */
+  /* chain rule over the continuous variables: I(xx; gp | yy, zz) against
+   * I(xx; gp | zz), which must be nested for the statistic to be symmetric. */
+  dcols[0] = xx;
+  dcols[1] = zz2;
+  dlvls[0] = llx;
+  dlvls[1] = llz2;
   for (i = 0; i < ngp; i++)
-    lognum += c_cmicg(gp[i], gp + i + 1, ngp - i - 1, &xx , 1, zz, llz, &llx, num, NULL);
+    lognum += c_cmicg(gp[i], gp + i + 1, ngp - i - 1, dcols, 2, zz2, llz2,
+                dlvls, num, NULL);
 
+  dcols[1] = zz;
+  dlvls[1] = llz;
   for (i = 0; i < ngp; i++)
-    logden += c_cmicg(gp[i], gp + i + 1, ngp - i - 1, &xx , 1, zz2, llz2, &llx, num, NULL);
+    logden += c_cmicg(gp[i], gp + i + 1, ngp - i - 1, dcols, zz ? 2 : 1, zz,
+                zz ? llz : 0, dlvls, num, NULL);
 
   if (zz)
     Free1D(zz2);
 
-  /* set the degrees of freedom. */
+  /* degrees of freedom: discrete interaction, per continuous variable. */
   if (df)
-    *df += llz * (ngp * (ngp + 3) / 2) * (lly - 1);
+    *df += ((llz < 1) ? 1 : llz) * (ngp * (ngp + 3) / 2) *
+             (llx - 1) * (lly - 1);
 
-  /* if the null model is singular, the alternative model is even more singular
-   * so it should always be rejected. */
-  return (R_FINITE(logden) && R_FINITE(lognum)) ? (lognum - logden) / num : 0;
+  /* lognum and logden are already per-observation, return them directly. */
+  return (R_FINITE(logden) && R_FINITE(lognum)) ? (lognum - logden) : 0;
 
 }/*C_CMICG_UNROLL*/
-
-/* unconditional mutual information with missing data. */
-double c_micg_with_missing(double *yy, int *xx, int llx, int num, double *df,
-    int *ncomplete) {
-
-int i = 0, nc = 0, *ni = NULL;
-double lognum = 0, logden = 0, res = 0, ym = 0, ysd = 0, *mu = NULL, *sd = NULL;
-
-  mu = Calloc1D(llx, sizeof(double));
-  sd = Calloc1D(llx, sizeof(double));
-  ni = Calloc1D(llx, sizeof(int));
-
-  /* compute the conditional means and the class counts. */
-  for (i = 0; i < num; i++) {
-
-    if (ISNAN(yy[i]) || (xx[i] == NA_INTEGER))
-      continue;
-
-    mu[xx[i] - 1] += yy[i];
-    ni[xx[i] - 1]++;
-
-  }/*FOR*/
-
-  /* aggregate the means and the class counts. */
-  for (i = 0; i < llx; i++) {
-
-    ym += mu[i];
-    nc += ni[i];
-    mu[i] /= ni[i];
-
-  }/*FOR*/
-
-  ym /= nc;
-
-  /* if there are no complete data points, or if there is just a single data
-   * point, return independence. */
-  if (nc <= 1)
-    goto free_and_return;
-
-  /* compute the conditional standard deviations. */
-  for (i = 0; i < num; i++) {
-
-    if (ISNAN(yy[i]) || (xx[i] == NA_INTEGER))
-      continue;
-
-    sd[xx[i] - 1] += (yy[i] - mu[xx[i] - 1]) * (yy[i] - mu[xx[i] - 1]);
-    ysd += (yy[i] - ym) * (yy[i] - ym);
-
-  }/*FOR*/
-
-  for (i = 0; i < llx; i++ ){
-
-    if (ni[i] == 0)
-      sd[i] = NA_REAL;
-    else if (ni[i] == 1)
-      sd[i] = 0;
-    else
-      sd[i] = sqrt(sd[i] / (ni[i] - 1));
-
-  }/*FOR*/
-
-  ysd = sqrt(ysd / (nc - 1));
-
-  /* compute the numerator (model under the alternative) and the denominator
-   * (model under the null). */
-  for (i = 0; i < num; i++) {
-
-    if (ISNAN(yy[i]) || (xx[i] == NA_INTEGER))
-      continue;
-
-    logden += dnorm(yy[i], ym, ysd, TRUE);
-    lognum += dnorm(yy[i], mu[xx[i] - 1], sd[xx[i] - 1], TRUE);
-
-  }/*FOR*/
-
-  res = (lognum - logden) / nc;
-
-free_and_return:
-  *ncomplete = nc;
-
-  /* the discrete variable is a parent of the continuous variable, then the
-   * number of parameters is equal to one mean and one variance for each
-   * level of the discrete variable; and the degrees of freedom of the test
-   * are smaller by the one mean and variance under the null. */
-  if (df)
-    *df = 2 * (llx - 1);
-
-  Free1D(mu);
-  Free1D(sd);
-  Free1D(ni);
-
-  return res;
-
-}/*C_MICG_WITH_MISSING*/
 

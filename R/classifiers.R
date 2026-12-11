@@ -8,7 +8,8 @@ naive.bayes.backend = function(data, training, explanatory) {
   res = empty.graph(nodes)
   # create the set of arcs outgoing from the training variable.
   res$arcs = matrix(c(rep(training, length(explanatory)), explanatory),
-               ncol = 2, byrow = FALSE)
+               ncol = 2, byrow = FALSE,
+               dimnames = list(NULL, c("from", "to")))
   # update the network structure.
   res$nodes = cache.structure(nodes, arcs = res$arcs)
   # set a second class "bn.naive" to reroute method dispatch as needed.

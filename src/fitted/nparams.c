@@ -1,7 +1,7 @@
 #include "../include/rcore.h"
-#include "../fitted/fitted.h"
+#include "fitted.h"
 
-/* compute the number of parameters of a fitted model. */
+/* number of parameters of the local distribution of a fitted node. */
 double nparams_fitted_node(ldist ld, fitted_node_e type) {
 
 int nrows = 0, nconfigs = 0;
@@ -16,8 +16,7 @@ double node_params = 0;
       nrows = ld.d.dims[0];
       nconfigs = ld.d.nconfigs;
 
-      /* the number of parameters for each node is (number of rows - 1),
-       * either in total or for each parents configuration. */
+      /* the number of rows minus one, for each parent configuration. */
       node_params = nrows * nconfigs - nconfigs;
 
       break;
@@ -25,8 +24,7 @@ double node_params = 0;
     /* ... if it's a Gaussian node: */
     case GNODE:
 
-      /* the number of parameters is (number of regression coefficients, one
-       * per parent) plus two (intercept and standard error). */
+      /* one coefficient for each parent, plus intercept and standard error. */
       node_params = ld.nparents + 2;
 
       break;
@@ -37,10 +35,8 @@ double node_params = 0;
       nconfigs = ld.cg.nconfigs;
       nrows = ld.cg.ncoefs;
 
-      /* the number of parameters is (number of continuous parents + 2) for each
-       * configuration of the discrete parents (of which there should be at
-       * least one). */
-      node_params += nconfigs * (nrows + 1);
+      /* continuous parents plus two, for each discrete configuration. */
+      node_params = nconfigs * (nrows + 1);
 
       break;
 
@@ -48,10 +44,8 @@ double node_params = 0;
     case ZIHPNODE:
     case ZINBNODE:
 
-      /* the number of parameters is (2 * number of parents + 3), comprising
-       * the regression coefficients fro zero inflation, those for the position
-       * parameter, and a single scale/shape parameter. */
-      node_params += 2 * ld.nparents + 3;
+      /* zero-inflation and position coefficients, plus scale/shape. */
+      node_params = 2 * ld.nparents + 3;
 
       break;
 

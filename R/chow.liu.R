@@ -18,10 +18,10 @@ chow.liu.backend = function(data, nodes, estimator, whitelist, blacklist,
     # keep only one direction for each whitelisted arc.
     whitelist = pdag2dag.backend(whitelist, nodes)
 
-    # the chow-liu algorithms allows the selection of exactly length(nodes) arcs,
-    # so the whitelist must contain less.
-    if (nrow(whitelist) > length(nodes))
-      stop("too many whitelisted arcs, there can be only ", length(nodes), ".")
+    # the chow-liu algorithm selects exactly length(nodes) - 1 arcs, so the
+    # whitelist cannot contain more.
+    if (nrow(whitelist) > length(nodes) - 1)
+      stop("too many whitelisted arcs, there can be only ", length(nodes) - 1, ".")
 
   }#THEN
 
@@ -31,7 +31,6 @@ chow.liu.backend = function(data, nodes, estimator, whitelist, blacklist,
         estimator = estimator,
         whitelist = whitelist,
         blacklist = blacklist,
-        complete = attr(data, "metadata")$complete.nodes,
         conditional = conditional,
         debug = debug)
 

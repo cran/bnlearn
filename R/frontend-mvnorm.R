@@ -37,7 +37,6 @@ mvnorm2gbn = function(dag, mu, sigma) {
     stop("'sigma' must be a square matrix of size ", nnodes, ".")
   if (!is.real.vector(sigma))
     stop("the elements of 'sigma' must be real numbers.")
-  check.covariance(sigma)
 
   # the nodes in the dag must match the variables in the covariance matrix.
   dims = dimnames(sigma)
@@ -48,7 +47,7 @@ mvnorm2gbn = function(dag, mu, sigma) {
   }#THEN
   else {
 
-    if (!setequal(dims[[1]], dims[[2]]))
+    if (!identical(dims[[1]], dims[[2]]))
       stop("the row names and the column names of 'sigma' are different.")
     if (!setequal(dims[[1]], nodes))
       stop("the row names of 'sigma' do not match with the nodes in 'dag'.")
@@ -57,11 +56,13 @@ mvnorm2gbn = function(dag, mu, sigma) {
 
   }#ELSE
 
+  check.covariance(sigma)
+
   # check the mean vector
   if (missing(mu)) {
 
     mu = structure(rep(0, nnodes), names = ordnodes)
-    warning("'mu' is missing, all variables are assumed to the centered.")
+    warning("'mu' is missing, all variables are assumed to be centred.")
 
   }#THEN
   else {

@@ -33,7 +33,7 @@ int i = 0, ncomplete = 0;
 
 }/*FILL_1D_TABLE*/
 
-/* same as the above, but zeroes the joint counts first. */
+/* same as the above, but zeroes the counts first. */
 void refill_1d_table(int *xx, counts1d *table, int num) {
 
   memset((*table).n, '\0', (*table).llx * sizeof(int));
@@ -105,10 +105,10 @@ int i = 0, j = 0, k = 0, ncomplete = 0;
     for (i = 0; i < (*table).llx; i++)
       for (j = 0; j < (*table).lly; j++) {
 
-      (*table).ni[i] += (*table).n[i][j];
-      (*table).nj[j] += (*table).n[i][j];
+        (*table).ni[i] += (*table).n[i][j];
+        (*table).nj[j] += (*table).n[i][j];
 
-    }/*FOR*/
+      }/*FOR*/
 
     /* compute the number of complete observations. */
     for (i = 0; i < (*table).llx; i++)
@@ -125,7 +125,6 @@ int i = 0, j = 0, k = 0, ncomplete = 0;
     (*table).nobs = ncomplete;
 
   }/*ELSE*/
-
 
 }/*FILL_2D_TABLE*/
 
@@ -169,9 +168,9 @@ void print_2d_table(counts2d table) {
 /* free a two-dimensional contingency table. */
 void Free2DTAB(counts2d table) {
 
-    Free2D(table.n, table.llx);
-    Free1D(table.ni);
-    Free1D(table.nj);
+  Free2D(table.n, table.llx);
+  Free1D(table.ni);
+  Free1D(table.nj);
 
 }/*FREE2DTAB*/
 
@@ -201,13 +200,14 @@ int i = 0, j = 0, k = 0, ncomplete = 0;
 
   /* compute the joint frequency of x, y, and z. */
   for (k = 0; k < num; k++)
-    if ((zz[k] != NA_INTEGER) && (xx[k] != NA_INTEGER) && (yy[k] != NA_INTEGER))
+    if ((zz[k] != NA_INTEGER) && (xx[k] != NA_INTEGER) &&
+        (yy[k] != NA_INTEGER))
       (*table).n[zz[k] - 1][xx[k] - 1][yy[k] - 1]++;
 
   /* compute the marginals. */
-  for (i = 0; i < (*table).llx; i++)
-    for (j = 0; j < (*table).lly; j++)
-      for (k = 0; k < (*table).llz; k++) {
+  for (k = 0; k < (*table).llz; k++)
+    for (i = 0; i < (*table).llx; i++)
+      for (j = 0; j < (*table).lly; j++) {
 
         (*table).ni[k][i] += (*table).n[k][i][j];
         (*table).nj[k][j] += (*table).n[k][i][j];
@@ -258,7 +258,7 @@ void print_3d_table(counts3d table) {
 
   for (int k = 0; k < table.llz; k++) {
 
-    Rprintf("[slice %d]", k);
+    Rprintf("[slice %d]\n", k);
 
     for (int i = 0; i < table.llx; i++) {
 
@@ -284,23 +284,23 @@ void Free3DTAB(counts3d table) {
 
 /* --------------------- uniform random table sampling ------------------- */
 
-/* Modified version of the rcont2() function from R. */
+/* modified version of the rcont2() function from R. */
 static void c_rcont2(int nrow, int ncol, int *nrowt, int *ncolt, int ntotal,
     double *fact, int *jwork, int **matrix) {
 
 int j = 0, l = 0, m = 0, nll = 0, nlm = 0, lsm = 0, lsp = 0;
-int ia = 0, ib = 0, ic = 0 , jc = ntotal, id = 0, ie = 0, ii = 0;
+int ia = 0, ib = 0, ic = 0, jc = ntotal, id = 0, ie = 0, ii = 0;
 double x = 0, y = 0, dummy = 0, sumprb = 0;
 
-  /* Construct random matrix */
+  /* construct the random matrix. */
   for (j = 0; j < ncol - 1; ++j)
     jwork[j] = ncolt[j];
 
-  for (l = 0; l < nrow - 1; ++l) { /* -----  matrix[ l, * ] ----- */
+  for (l = 0; l < nrow - 1; ++l) {
 
     ia = nrowt[l];
     ic = jc;
-    jc -= ia; /* = n_tot - sum(nr[0:l]) */
+    jc -= ia;
 
     for (m = 0; m < ncol - 1; ++m) {
 
@@ -310,28 +310,30 @@ double x = 0, y = 0, dummy = 0, sumprb = 0;
       ib = ie - ia;
       ii = ib - id;
 
-      if (ie == 0) { /* Row [l,] is full, fill rest with zero entries */
+      /* row 'l' is full, fill the rest with zeros. */
+      if (ie == 0) {
 
         for (j = m; j < ncol - 1; ++j)
           matrix[l][j] = 0;
         ia = 0;
         break;
 
-      }/*FOR*/
+      }/*THEN*/
 
-      /* Generate pseudo-random number */
+      /* generate a pseudo-random number. */
       dummy = unif_rand();
 
-      do { /* Outer Loop */
+      do {
 
-        /* Compute conditional expected value of MATRIX(L, M) */
+        /* compute the conditional expected value of matrix[l][m]. */
         nlm = (int)(ia * (id / (double) ie) + 0.5);
-        x = exp(fact[ia] + fact[ib] + fact[ic] + fact[id] - fact[ie] - fact[nlm]
-                         - fact[id - nlm] - fact[ia - nlm] - fact[ii + nlm]);
+        x = exp(fact[ia] + fact[ib] + fact[ic] + fact[id] - fact[ie] -
+                fact[nlm] - fact[id - nlm] - fact[ia - nlm] - fact[ii + nlm]);
         if (x >= dummy)
           break;
-        if (x == 0.) /* MM: I haven't seen this anymore */
-          error("rcont2 [%d, %d]: exp underflow to 0; algorithm failure", l, m);
+        if (x == 0.)
+          error("rcont2 [%d, %d]: exp underflow to 0; algorithm failure",
+            l, m);
 
         sumprb = x;
         y = x;
@@ -339,7 +341,7 @@ double x = 0, y = 0, dummy = 0, sumprb = 0;
 
         do {
 
-          /* Increment entry in row L, column M */
+          /* increment the entry in row 'l', column 'm'. */
           j = (int)((id - nlm) * (double)(ia - nlm));
           lsp = (j == 0);
 
@@ -355,7 +357,7 @@ double x = 0, y = 0, dummy = 0, sumprb = 0;
 
           do {
 
-            /* Decrement entry in row L, column M */
+            /* decrement the entry in row 'l', column 'm'. */
             j = (int)(nll * (double)(ii + nll));
             lsm = (j == 0);
 
@@ -373,7 +375,7 @@ double x = 0, y = 0, dummy = 0, sumprb = 0;
               }/*THEN*/
 
               if (!lsp)
-                break; /* to while (!lsp) */
+                break; /* to while (!lsp). */
 
             }/*THEN*/
 
@@ -396,7 +398,7 @@ L160:
 
   }/*FOR*/
 
-  /* Compute entries in last row of MATRIX */
+  /* compute the entries in the last row of the matrix. */
   for (m = 0; m < ncol - 1; ++m)
     matrix[nrow - 1][m] = jwork[m];
 

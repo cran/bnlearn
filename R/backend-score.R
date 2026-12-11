@@ -1,14 +1,13 @@
 
-# compare two network scores in an efficient way.
-score.delta = function(arc, network, data, score, score.delta,
-    reference.score, op, extra, decomposable = TRUE) {
+# compare two network scores efficiently.
+score.delta = function(arc, network, data, score, reference.score, op, extra,
+    decomposable = TRUE) {
 
   .Call(call_score_delta,
         arc = arc,
         network = network,
         data = data,
         score = score,
-        score.delta = score.delta,
         reference.score = reference.score,
         op = op,
         extra = extra,
@@ -16,18 +15,23 @@ score.delta = function(arc, network, data, score, score.delta,
 
 }#SCORE.DELTA
 
-# create a data frame or an adjacency matrix containing the arcs to be added.
-arcs.to.be.added = function(amat, nodes, blacklist = NULL, whitelist = NULL,
-    nparents = NULL, maxp = Inf, arcs = TRUE) {
+# create a data frame containing the arcs to be added.
+arcs.to.be.added = function(arcs, nodes, blacklist = NULL, whitelist = NULL,
+    nparents = NULL, maxp = Inf) {
+
+  # expand and reorder parents, and reorder if a named vector.
+  if (length(maxp) == 1)
+    maxp = rep(as.double(maxp), length(nodes))
+  else if (!is.null(names(maxp)))
+    maxp = maxp[nodes]
 
   .Call(call_hc_to_be_added,
-        arcs = amat,
+        arcs = arcs,
         blacklist = blacklist,
         whitelist = whitelist,
         nparents = nparents,
-        maxp = maxp,
-        nodes = nodes,
-        convert = arcs)
+        maxp = as.double(maxp),
+        nodes = nodes)
 
 }#ARCS.TO.BE.ADDED
 
@@ -49,8 +53,16 @@ arcs.to.be.reversed = function(arcs, blacklist, nparents, maxp = Inf) {
   if (!is.null(blacklist))
     arcs = arcs[!which.listed(arcs[, c(2, 1), drop = FALSE], blacklist), , drop = FALSE]
 
-  if (!missing(nparents))
-    arcs = arcs[nparents[arcs[, 1]] < maxp, , drop = FALSE]
+  if (!missing(nparents)) {
+
+    if (length(maxp) == 1)
+      limit = maxp
+    else
+      limit = maxp[arcs[, 1]]
+
+    arcs = arcs[nparents[arcs[, 1]] < limit, , drop = FALSE]
+
+  }#THEN
 
   return(arcs)
 

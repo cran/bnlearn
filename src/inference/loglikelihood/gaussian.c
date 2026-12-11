@@ -5,7 +5,6 @@
 #include "../../include/globals.h"
 #include "loglikelihood.h"
 
-
 /* log-likelihood of individual observations for a Gaussian network. */
 void bysample_gaussian_loglikelihood(fitted_bn bn, tabular dt, double *loglik,
     bool robust, bool debugging) {
@@ -13,8 +12,7 @@ void bysample_gaussian_loglikelihood(fitted_bn bn, tabular dt, double *loglik,
 int *pars = NULL;
 double *obs = NULL, *coefs = NULL, sd = 0, *scratch = NULL;
 
-  /* allocate the scratch space used to compute the expected value of the
-   * distribution of each observation. */
+  /* allocate the expected values of the observations. */
   scratch = Calloc1D(dt.m.nobs, sizeof(double));
 
   /* for each node... */
@@ -33,7 +31,7 @@ double *obs = NULL, *coefs = NULL, sd = 0, *scratch = NULL;
     pars = bn.ldists[i].parents;
     sd = bn.ldists[i].g.sd;
 
-    /* ... move away from singular distribtions ... */
+    /* ... move away from singular distributions... */
     if ((sd < MACHINE_TOL) && robust)
       sd = MACHINE_TOL;
 
@@ -41,15 +39,12 @@ double *obs = NULL, *coefs = NULL, sd = 0, *scratch = NULL;
     for (int j = 0; j < dt.m.nobs; j++)
       scratch[j] = coefs[0];
 
-    /* ... then add the effects of the parents one by one to compute the
-     * expected values (no need to special case missing values, they propagate
-     * correctly)... */
+    /* ... add the effects of the parents (NAs propagate)... */
     for (int k = 0; k < bn.ldists[i].nparents; k++)
       for (int j = 0; j < dt.m.nobs; j++)
         scratch[j] += dt.ccol[pars[k]][j] * coefs[k + 1];
 
-    /* ... and use them together with the standard error to compute the
-     * log-likelihood. */
+    /* ... and compute the log-likelihood with the standard error. */
     for (int j = 0; j < dt.m.nobs; j++)
       loglik[j] += dnorm(obs[j], scratch[j], sd, TRUE);
 
@@ -66,41 +61,29 @@ double data_gaussian_loglikelihood(fitted_bn bn, tabular dt, double *scratch,
 int ncomplete = 0, *pars = NULL;
 double loglik = 0, node_loglik = 0;
 double *obs = NULL, *coefs = NULL, sd = 0;
-bool early_return = FALSE;
 
-  /* if the data contain missing values for the nodes we are considering, and
-   * we propagate them, the log-likelihood is necessarily NA. */
+  /* missing values are propagated, so the log-likelihood is NA. */
   if (propagate && check_locally_incomplete_data(bn, dt.m, debugging))
     return NA_REAL;
 
-  /* if any of the coefficients of the nodes we are considering is NA, or the
-   * standard error is NA, then the log-likelihood is NA. */
+  /* NA coefficients or standard errors make the log-likelihood NA. */
   for (int i = 0; i < bn.nnodes; i++) {
 
     if (!dt.m.flag[i].fixed)
       continue;
 
-    if (ISNAN(bn.ldists[i].g.sd)) {
+    /* the standard error and all the coefficients must be available. */
+    bool unidentifiable = ISNAN(bn.ldists[i].g.sd);
 
-      early_return = TRUE;
-      goto unidentifiable_model;
+    for (int j = 0; (j < bn.ldists[i].g.ncoefs) && !unidentifiable; j++)
+      unidentifiable = ISNAN(bn.ldists[i].g.coefs[j]);
 
-    }/*THEN*/
-
-    for (int j = 0; j < bn.ldists[i].g.ncoefs; j++)
-      if (ISNAN(bn.ldists[i].g.coefs[j])) {
-
-        early_return = TRUE;
-        goto unidentifiable_model;
-
-      }/*THEN*/
-
-unidentifiable_model:
-    if (early_return) {
+    if (unidentifiable) {
 
       if (debugging)
         Rprintf("* unidentifiable model in node %s, the log-likelihood is NA.\n",
-            bn.labels[i]);
+          bn.labels[i]);
+
       return NA_REAL;
 
     }/*THEN*/
@@ -121,7 +104,7 @@ unidentifiable_model:
     node_loglik = 0;
     ncomplete = 0;
 
-    /* ... extract the relevant quantities from the data and the network...*/
+    /* ... extract the relevant quantities from the data and the network... */
     obs = dt.ccol[i];
     coefs = bn.ldists[i].g.coefs;
     pars = bn.ldists[i].parents;
@@ -131,15 +114,12 @@ unidentifiable_model:
     for (int j = 0; j < dt.m.nobs; j++)
       scratch[j] = coefs[0];
 
-    /* ... then add the effects of the parents one by one to compute the
-     * expected values (no need to special case missing values, they propagate
-     * correctly)... */
+    /* ... add the effects of the parents (NAs propagate)... */
     for (int k = 0; k < bn.ldists[i].nparents; k++)
       for (int j = 0; j < dt.m.nobs; j++)
         scratch[j] += dt.ccol[pars[k]][j] * coefs[k + 1];
 
-    /* ... and use them together with the standard error to compute the
-     * log-likelihood. */
+    /* ... and compute the log-likelihood with the standard error. */
     for (int j = 0; j < dt.m.nobs; j++) {
 
       if (ISNAN(obs[j]) || ISNAN(scratch[j]))
@@ -150,9 +130,7 @@ unidentifiable_model:
 
     }/*FOR*/
 
-    /* scale the likelihood to compensate for any missing values (which will
-     * not be propagated as a result), or return -Inf if there are no
-     * locally-complete observations. */
+    /* rescale for missing values (NA if none is complete). */
     if (ncomplete == 0)
       node_loglik = NA_REAL;
     else if (ncomplete < dt.m.nobs)

@@ -36,8 +36,13 @@ build.whitelist = function(whitelist, nodes, data, algo, criterion) {
   colnames(whitelist) = c("from", "to")
 
   # check all the names in the whitelist against the column names of x.
-  if (any(unique(as.vector(whitelist)) %!in% nodes))
+  if (any(unique(as.vector(whitelist)) %notin% nodes))
     stop("unknown node label present in the whitelist.")
+  # arcs from a node to itself cannot be included in any graph.
+  loops = (whitelist[, "from"] == whitelist[, "to"])
+  if (any(loops))
+    stop("arcs from a node to itself are not allowed in the whitelist: ",
+      arcs.to.string(whitelist[loops, , drop = FALSE]), ".")
   # check that whitelisted arcs do not violate parametric assumptions.
   whitelist = check.arcs.against.assumptions(whitelist, data, criterion)
 
@@ -68,16 +73,63 @@ build.whitelist = function(whitelist, nodes, data, algo, criterion) {
 
 check.arcs.against.assumptions = function(arcs, data, criterion) {
 
-  if (criterion %in% c(available.mixedcg.tests, available.mixedcg.scores,
-                       available.cgbn.fits, "bn.fit.cgnet")) {
+  # only conditional Gaussian networks restrict the directions of the arcs.
+  if (criterion %notin% c(available.mixedcg.tests, available.mixedcg.scores,
+                        available.cgbn.fits, "bn.fit.cgnet"))
+    return(arcs)
 
-    # arcs cannot point from continuous nodes to discrete nodes.
-    arcs = .Call(call_arcs_cg_assumptions,
-                 arcs = arcs,
-                 nodes = names(data),
-                 data = data)
+  nodes = names(data)
+  narcs = nrow(arcs)
+
+  # nothing to check in an empty arc set.
+  if (narcs == 0) {
+
+    dimnames(arcs) = list(NULL, c("from", "to"))
+    return(arcs)
 
   }#THEN
+
+  # only look at the nodes in the arcs, unless they are most of the nodes.
+  pos = match(arcs, nodes)
+
+  if (2 * narcs < length(nodes)) {
+
+    used = which(tabulate(pos, nbins = length(nodes)) > 0L)
+    discrete = logical(length(nodes))
+    discrete[used] = !vapply(.subset(data, used), is.double, logical(1))
+
+  }#THEN
+  else {
+
+    discrete = !vapply(data, is.double, logical(1))
+
+  }#ELSE
+
+  # arcs cannot point from continuous nodes to discrete nodes.
+  illegal = !discrete[pos[seq_len(narcs)]] & discrete[pos[narcs + seq_len(narcs)]]
+
+  if (any(illegal)) {
+
+    undirected = which.undirected(arcs, nodes)
+
+    # directed arcs are an error, undirected arcs just lose that direction.
+    for (i in which(illegal)) {
+
+      if (!undirected[i])
+        stop("arc ", arcs[i, 1], " -> ", arcs[i, 2],
+             " violates the assumptions of the model.")
+
+      warning("the direction ", arcs[i, 1], " -> ", arcs[i, 2], " of ",
+        arcs[i, 1], " - ", arcs[i, 2],
+        " violates the assumptions of the model and will be ignored.")
+
+    }#FOR
+
+    arcs = arcs[!illegal, , drop = FALSE]
+
+  }#THEN
+
+  dimnames(arcs) = list(NULL, c("from", "to"))
 
   return(arcs)
 
@@ -85,18 +137,29 @@ check.arcs.against.assumptions = function(arcs, data, criterion) {
 
 list.illegal.arcs = function(nodes, data, criterion) {
 
-  arcs = NULL
+  # only conditional Gaussian networks have illegal arcs.
+  if (criterion %notin% c(available.mixedcg.tests, available.mixedcg.scores,
+                        available.cgbn.fits, "bn.fit.cgnet"))
+    return(NULL)
 
-  if (criterion %in% c(available.mixedcg.tests, available.mixedcg.scores,
-                       available.cgbn.fits, "bn.fit.cgnet")) {
+  # discrete variables are factors in the data and discrete or ordinal nodes in a
+  # fitted network.
+  if (is.data.frame(data))
+    discrete = !vapply(data, is.double, logical(1))
+  else
+    discrete = vapply(unclass(data), inherits, logical(1),
+                 c("bn.fit.dnode", "bn.fit.onode"))
 
-   arcs = .Call(call_cg_banned_arcs,
-                nodes = nodes,
-                variables = data)
+  dpar = nodes[discrete]
+  gpar = nodes[!discrete]
 
-  }#THEN
+  # arcs cannot point from continuous nodes to discrete nodes; tiers.backend()
+  # does not handle empty tiers.
+  if ((length(dpar) == 0) || (length(gpar) == 0))
+    return(matrix(character(0), nrow = 0, ncol = 2,
+             dimnames = list(NULL, c("from", "to"))))
 
-  return(arcs)
+  return(tiers.backend(list(dpar, gpar)))
 
 }#LIST.ILLEGAL.ARCS
 
@@ -133,7 +196,7 @@ build.blacklist = function(blacklist, whitelist, nodes, algo) {
     }#ELSE
 
     # check all the names in the blacklist against the column names of x.
-    if (any(unique(as.vector(blacklist)) %!in% nodes))
+    if (any(unique(as.vector(blacklist)) %notin% nodes))
       stop("unknown node label present in the blacklist.")
 
     if (algo %in% mim.based.algorithms) {
@@ -180,3 +243,32 @@ build.blacklist = function(blacklist, whitelist, nodes, algo) {
 
 }#BUILD.BLACKLIST
 
+
+# check the arcs against the whitelist and the blacklist.
+check.arcs.vs.lists = function(arcs, whitelist, blacklist) {
+
+  blacklisted = rep(FALSE, nrow(arcs))
+  missing = logical(0)
+
+  if (!is.null(blacklist) && (nrow(arcs) > 0)) {
+
+    # undirected arcs are blacklisted only if both directions are.
+    undirected = which.undirected(arcs)
+    blacklisted = which.listed(arcs, blacklist) &
+      (!undirected | which.listed(arcs[, 2:1, drop = FALSE], blacklist))
+
+  }#THEN
+
+  if (!is.null(whitelist)) {
+
+    # whitelisting both directions allows either of them.
+    present = which.listed(whitelist, arcs)
+    reversed = which.listed(whitelist[, 2:1, drop = FALSE], arcs) &
+      which.listed(whitelist[, 2:1, drop = FALSE], whitelist)
+    missing = !(present | reversed)
+
+  }#THEN
+
+  return(list(whitelist = missing, blacklist = blacklisted))
+
+}#CHECK.ARCS.VS.LISTS

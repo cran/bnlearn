@@ -55,6 +55,10 @@
     attr(x$learning$args$beta, "nodes") = value
 
   }#THEN
+  # ... the interventions for the mBDe score...
+  if (!is.null(x$learning$args$exp))
+    names(x$learning$args$exp) =
+      value[match(names(x$learning$args$exp), nodes)]
   # ... training node for classifiers...
   if (is(x, available.classifiers))
     x$learning$args$training = value[match(x$learning$args$training, nodes)]
@@ -67,6 +71,16 @@
 }#.RELABEL.BN
 
 .relabel.bn.fit = function(x, nodes, value) {
+
+  # relabel the regressors of a local distribution, leaving the intercept alone.
+  relabel.regressors = function(labels) {
+
+    regressors = (labels != "(Intercept)")
+    labels[regressors] = value[match(labels[regressors], nodes)]
+
+    return(labels)
+
+  }#RELABEL.REGRESSORS
 
   for (ldist in nodes)  {
 
@@ -84,19 +98,33 @@
         names(dimnames(l$prob)) = value[match(names(dimnames(l$prob)), nodes)]
 
     }#THEN
-    else if (is(l, c("bn.fit.gnode"))){
+    else if (is(l, "bn.fit.gnode")) {
 
       # update the labels of the regression coefficients.
-      if (length(l$parents) > 0) {
+      names(l$coefficients) = relabel.regressors(names(l$coefficients))
 
-        # take care not to mess with the intercept.
-        coefs = names(l$coefficients)[names(l$coefficients) != "(Intercept)"]
-        coefs = value[match(coefs, nodes)]
-        names(l$coefficients)[names(l$coefficients) != "(Intercept)"] = coefs
+    }#THEN
+    else if (is(l, "bn.fit.cgnode")) {
 
-      }#THEN
+      # update the labels of the continuous and of the discrete parents.
+      rownames(l$coefficients) = relabel.regressors(rownames(l$coefficients))
+      names(l$dlevels) = value[match(names(l$dlevels), nodes)]
 
-    }#ELSE
+    }#THEN
+    else if (is(l, "bn.fit.zihpnode")) {
+
+      # update the labels of both regression models.
+      names(l$inflation) = relabel.regressors(names(l$inflation))
+      names(l$intensity) = relabel.regressors(names(l$intensity))
+
+    }#THEN
+    else if (is(l, "bn.fit.zinbnode")) {
+
+      # update the labels of both regression models.
+      names(l$inflation) = relabel.regressors(names(l$inflation))
+      names(l$prsucc) = relabel.regressors(names(l$prsucc))
+
+    }#THEN
 
     x[ldist] = list(l)
 

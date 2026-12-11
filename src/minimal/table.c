@@ -1,11 +1,12 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
 #include "../core/sets.h"
-#include "../math/linear.algebra.h"
 #include "common.h"
+#include "table.h"
 
-/* minimal implementation of table(). */
-SEXP minimal_table(SEXP dataframe, SEXP missing) {
+/* minimal implementation of table(); the data frame must have at least one
+ * column. */
+SEXP minimal_table(SEXP dataframe) {
 
 int i = 0, nrow = length(VECTOR_ELT(dataframe, 0)), ncol = length(dataframe);
 int *dd = NULL, *tt = NULL, **columns = NULL, *cfg = NULL;
@@ -36,7 +37,7 @@ SEXP table, dims, dimnames, cur;
 
   }/*FOR*/
 
-  /* after this it is safe to cast ncels to an integer. */
+  /* after this it is safe to cast ncells to an integer. */
   if (ncells > INT_MAX) {
 
     Free1D(columns);
@@ -54,21 +55,12 @@ SEXP table, dims, dimnames, cur;
   cfg = Calloc1D(nrow, sizeof(int));
   c_fast_config(columns, nrow, ncol, dd, cfg, NULL, 0);
 
-  if (isTRUE(missing)) {
-
-     for (i = 0; i < nrow; i++)
-       if (cfg[i] != NA_INTEGER)
-         tt[cfg[i]]++;
-
-  }/*THEN*/
-  else {
-
-    for (i = 0; i < nrow; i++)
+  /* count the configurations, skipping those with missing values. */
+  for (i = 0; i < nrow; i++)
+    if (cfg[i] != NA_INTEGER)
       tt[cfg[i]]++;
 
-  }/*ELSE*/
-
-  /* set the attributess for class and dimensions. */
+  /* set the attributes for class and dimensions. */
   setAttrib(table, R_ClassSymbol, mkString("table"));
   setAttrib(table, R_DimSymbol, dims);
   setAttrib(table, R_DimNamesSymbol, dimnames);
@@ -81,40 +73,4 @@ SEXP table, dims, dimnames, cur;
   return table;
 
 }/*MINIMAL_TABLE*/
-
-/* normalize a conditional probability table. */
-SEXP normalize_cpt(SEXP cpt) {
-
-int i = 0, j = 0, nrow = 0, cells = length(cpt);
-short int referenced = 0;
-double psum = 0;
-double *c = NULL;
-
-  /* duplicate the (conditional) probability table if needed... */
-  if ((referenced = MAYBE_REFERENCED(cpt)))
-    PROTECT(cpt = duplicate(cpt));
-  /* ... and dereference it. */
-  c = REAL(cpt);
-
-  nrow = INT(getAttrib(cpt, R_DimSymbol));
-
-  for (j = 0; j < (cells/nrow); j++) {
-
-    /* reset column total counter. */
-    psum = 0;
-    /* compute the new column total. */
-    for (i = 0; i < nrow; i++)
-      psum += c[CMC(i, j, nrow)];
-    /* divide by the new column total. */
-    for (i = 0; i < nrow; i++)
-      c[CMC(i, j, nrow)] /= psum;
-
-  }/*FOR*/
-
-  if (referenced)
-    UNPROTECT(1);
-
-  return cpt;
-
-}/*NORMALIZE_CPT*/
 

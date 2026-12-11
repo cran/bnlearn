@@ -1,35 +1,31 @@
 #include "../../include/rcore.h"
 #include "../../core/allocations.h"
 #include "../../core/correlation.h"
+#include "../../core/data.table.h"
 #include "../../core/moments.h"
-#include "../../minimal/common.h"
+#include "../patterns.h"
 #include "../tests.h"
 
-#define DISCRETE_SWAP_X() \
-  do { \
-      xdata = VECTOR_ELT(xx, i); \
-      xptr = INTEGER(xdata); \
-      llx = NLEVELS(xdata); \
-  } while (0)
-
-#define GAUSSIAN_SWAP_X() \
-  do { \
-      xptr = REAL(VECTOR_ELT(xx, i)); \
-      xm = c_mean(xptr, nobs); \
-      xsd = c_sse(xptr, xm, nobs); \
-  } while (0)
-
 /* parametric tests for discrete variables. */
-double ut_discrete(SEXP xx, SEXP yy, int nobs, int ntests, double *pvalue,
-    double *df, test_e test) {
+double ut_discrete(tabular dtx, tabular dty, double *pvalue, double *df,
+    test_e test) {
 
-int i = 0, llx = 0, lly = NLEVELS(yy), *xptr = NULL, *yptr = INTEGER(yy);
+int i = 0, ntests = dtx.m.ncols, nobs = dtx.m.nobs;
+int llx = 0, lly = dty.nlvl[0], *xptr = NULL, *yptr = dty.dcol[0];
 double statistic = 0;
-SEXP xdata;
 
   for (i = 0; i < ntests; i++) {
 
-    DISCRETE_SWAP_X();
+    /* a latent x or y leaves the contingency table empty: independence. */
+    if (dty.m.flag[0].latent || dtx.m.flag[i].latent) {
+
+      pvalue[i] = 1;
+      continue;
+
+    }/*THEN*/
+
+    xptr = dtx.dcol[i];
+    llx = dtx.nlvl[i];
 
     if (test == MI || test == MI_ADF || test == X2 || test == X2_ADF) {
 
@@ -43,7 +39,7 @@ SEXP xdata;
 
       /* shrinkage mutual information test. */
       statistic = c_shmi(xptr, llx, yptr, lly, nobs, TRUE);
-      *df = ((double)(llx - 1) * (double)(lly - 1));
+      *df = (double)(llx - 1) * (double)(lly - 1);
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*THEN*/
@@ -62,38 +58,80 @@ SEXP xdata;
 }/*UT_DISCRETE*/
 
 /* parametric tests for Gaussian variables. */
-double ut_gaustests_complete(SEXP xx, SEXP yy, int nobs, int ntests,
-    double *pvalue, double *df, test_e test) {
+double ut_gaustests(tabular dtx, tabular dty, double *pvalue, double *df,
+    test_e test) {
 
-int i = 0;
-double transform = 0, *xptr = NULL, *yptr = REAL(yy);
+int i = 0, n = 0, ntests = dtx.m.ncols, nobs = dtx.m.nobs, ncomplete = 0;
+double transform = 0, *xptr = NULL, *yptr = dty.ccol[0];
 double xm = 0, ym = 0, xsd = 0, ysd = 0, statistic = 0;
+bool complete = tabular_is_complete(dtx) && tabular_is_complete(dty);
 
-  /* compute the degrees of freedom for correlation and mutual information. */
-  *df = gaussian_df(test, nobs);
+  if (complete) {
 
-  if (*df < 1) {
+    /* the degrees of freedom and the moments of y are shared by all tests. */
+    *df = gaussian_df(test, nobs);
 
-    /* if there are not enough degrees of freedom, return independence. */
-    warning("trying to do an independence test with zero degrees of freedom.");
+    if (*df < 1) {
 
-    *df = 0;
-    statistic = 0;
-    for (i = 0; i < ntests; i++)
-      pvalue[i] = 1;
+      /* if there are not enough degrees of freedom, return independence. */
+      warning("trying to do an independence test with zero degrees of freedom.");
 
-     return statistic;
+      *df = 0;
+      statistic = 0;
+      for (i = 0; i < ntests; i++)
+        pvalue[i] = 1;
+
+      return statistic;
+
+    }/*THEN*/
+
+    ym = c_mean(yptr, nobs);
+    ysd = c_sse(yptr, ym, nobs);
 
   }/*THEN*/
 
-  /* cache mean and variance. */
-  ym = c_mean(yptr, nobs);
-  ysd = c_sse(yptr, ym, nobs);
-
   for (i = 0; i < ntests; i++) {
 
-    GAUSSIAN_SWAP_X();
-    statistic = c_fast_cor(xptr, yptr, nobs, xm, ym, xsd, ysd);
+    /* a latent x or y has no complete cases: independence, no test. */
+    if (dty.m.flag[0].latent || dtx.m.flag[i].latent) {
+
+      pvalue[i] = 1;
+      continue;
+
+    }/*THEN*/
+
+    xptr = dtx.ccol[i];
+
+    if (complete) {
+
+      xm = c_mean(xptr, nobs);
+      xsd = c_sse(xptr, xm, nobs);
+      statistic = c_fast_cor(xptr, yptr, nobs, xm, ym, xsd, ysd);
+      n = nobs;
+
+    }/*THEN*/
+    else {
+
+      /* compute the correlation from the complete cases. */
+      statistic = c_cor_with_missing(xptr, yptr, nobs, &xm, &ym, &xsd, &ysd,
+                    &ncomplete);
+      *df = gaussian_df(test, ncomplete);
+
+      if ((ncomplete == 0) || (*df < 1)) {
+
+        /* not enough degrees of freedom: independence. */
+        warning("trying to do an independence test with zero degrees of freedom.");
+
+        *df = 0;
+        statistic = 0;
+        pvalue[i] = 1;
+        continue;
+
+      }/*THEN*/
+
+      n = ncomplete;
+
+    }/*ELSE*/
 
     if (test == COR) {
 
@@ -103,15 +141,15 @@ double xm = 0, ym = 0, xsd = 0, ysd = 0, statistic = 0;
     }/*THEN*/
     else if (test == MI_G) {
 
-      statistic = 2 * nobs * cor_mi_trans(statistic);
+      statistic = 2 * n * cor_mi_trans(statistic);
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*THEN*/
     else if (test == MI_G_SH) {
 
-      statistic *= 1 - cor_lambda(xptr, yptr, nobs, nobs, xm, ym, xsd, ysd,
+      statistic *= 1 - cor_lambda(xptr, yptr, nobs, n, xm, ym, xsd, ysd,
                          statistic);
-      statistic = 2 * nobs * cor_mi_trans(statistic);
+      statistic = 2 * n * cor_mi_trans(statistic);
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*THEN*/
@@ -126,199 +164,95 @@ double xm = 0, ym = 0, xsd = 0, ysd = 0, statistic = 0;
 
   return statistic;
 
-}/*UT_GAUSTESTS_COMPLETE*/
-
-double ut_gaustests_with_missing(SEXP xx, SEXP yy, int nobs, int ntests,
-    double *pvalue, double *df, test_e test) {
-
-int i = 0, ncomplete = 0;
-double transform = 0, *xptr = NULL, *yptr = REAL(yy);
-double statistic = 0, xm = 0, ym = 0, xsd = 0, ysd = 0;
-
-  for (i = 0; i < ntests; i++) {
-
-    /* compute the correlation. */
-    xptr = REAL(VECTOR_ELT(xx, i));
-    statistic = c_cor_with_missing(xptr, yptr, nobs, &xm, &ym, &xsd, &ysd,
-                  &ncomplete);
-
-    /* compute the degrees of freedom for correlation and mutual information. */
-    *df = gaussian_df(test, ncomplete);
-
-    if ((ncomplete == 0) || (*df < 1)) {
-
-      /* if there are not enough degrees of freedom, including when there are
-       * no complete observations, return perfect independence. */
-      warning("trying to do an independence test with zero degrees of freedom.");
-
-      *df = 0;
-      statistic = 0;
-      pvalue[i] = 1;
-
-      continue;
-
-    }/*THEN*/
-
-    if (test == COR) {
-
-      transform = cor_t_trans(statistic, *df);
-      pvalue[i] = 2 * pt(fabs(transform), *df, FALSE, FALSE);
-
-    }/*THEN*/
-    else if (test == MI_G) {
-
-      statistic = 2 * ncomplete * cor_mi_trans(statistic);
-      pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-    }/*THEN*/
-    else if (test == MI_G_SH) {
-
-      statistic *= 1 - cor_lambda(xptr, yptr, nobs, ncomplete, xm, ym, xsd, ysd, statistic);
-      statistic = 2 * ncomplete * cor_mi_trans(statistic);
-      pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-    }/*THEN*/
-    else if (test == ZF) {
-
-      statistic = cor_zf_trans(statistic, *df);
-      pvalue[i] = 2 * pnorm(fabs(statistic), 0, 1, FALSE, FALSE);
-
-    }/*THEN*/
-
-  }/*THEN*/
-
-  return statistic;
-
-}/*UT_GAUSTESTS_WITH_MISSING*/
+}/*UT_GAUSTESTS*/
 
 /* conditional linear Gaussian mutual information test. */
-double ut_micg_complete(SEXP xx, SEXP yy, int nobs, int ntests, double *pvalue,
-    double *df) {
+double ut_micg(tabular dtx, tabular dty, double *pvalue, double *df) {
 
-int i = 0, xtype = 0, ytype = TYPEOF(yy), llx = 0, lly = 0;
-double xm = 0, xsd = 0, ym = 0, ysd = 0, statistic = 0;
+int i = 0, n = 0, nc = 0, ntests = dtx.m.ncols, nobs = dtx.m.nobs;
+int lly = 0, disc_lvls = 0, *disc_ptr = NULL;
+double xm = 0, xsd = 0, ym = 0, ysd = 0, statistic = 0, *cont_ptr = NULL;
 void *xptr = NULL, *yptr = NULL;
-SEXP xdata;
+bool complete = tabular_is_complete(dtx) && tabular_is_complete(dty);
+bool ydiscrete = dty.m.flag[0].discrete, xdiscrete = FALSE;
+tabular dtx_cur = { 0 };
 
-  if (ytype == INTSXP) {
+  /* the variable under test is plugged into this one-column table in turn. */
+  dtx_cur = empty_tabular(nobs, 1, 1);
 
-    /* cache the number of levels. */
-    lly = NLEVELS(yy);
-    yptr = INTEGER(yy);
+  if (ydiscrete) {
+
+    lly = dty.nlvl[0];
+    yptr = dty.dcol[0];
 
   }/*THEN*/
   else {
 
-    /* cache mean and variance. */
-    yptr = REAL(yy);
-    ym = c_mean(yptr, nobs);
-    ysd = c_sse(yptr, ym, nobs);
+    yptr = dty.ccol[0];
+    /* cache the mean and variance for the complete-data fast path. */
+    if (complete) {
+
+      ym = c_mean(yptr, nobs);
+      ysd = c_sse(yptr, ym, nobs);
+
+    }/*THEN*/
 
   }/*ELSE*/
 
   for (i = 0; i < ntests; i++) {
 
-    xdata = VECTOR_ELT(xx, i);
-    xtype = TYPEOF(xdata);
+    /* a latent x or y has no complete cases: independence, no test. */
+    if (dty.m.flag[0].latent || dtx.m.flag[i].latent) {
 
-    if ((ytype == INTSXP) && (xtype == INTSXP)) {
-
-      /* if both nodes are discrete, the test reverts back to a discrete
-       * mutual information test. */
-      xptr = INTEGER(xdata);
-      llx = NLEVELS(xdata);
-      DISCRETE_SWAP_X();
-      statistic = c_chisqtest(xptr, llx, yptr, lly, nobs, df, MI, TRUE);
-      pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-    }/*THEN*/
-    else if ((ytype == REALSXP) && (xtype == REALSXP)) {
-
-      /* if both nodes are continuous, the test reverts back to a Gaussian
-       * mutual information test. */
-      xptr = REAL(xdata);
-      xm = c_mean(xptr, nobs);
-      xsd = c_sse(xptr, xm, nobs);
-      statistic = c_fast_cor(xptr, yptr, nobs, xm, ym, xsd, ysd);
-      *df = 1;
-      statistic = 2 * nobs * cor_mi_trans(statistic);
-      pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-    }/*THEN*/
-    else {
-
-      if (xtype == INTSXP) {
-
-        xptr = INTEGER(xdata);
-        llx = NLEVELS(xdata);
-        ysd = sqrt(ysd / (nobs - 1));
-        statistic = 2 * nobs * c_micg(yptr, ym, ysd, xptr, llx, nobs, df);
-        pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-      }/*THEN*/
-      else {
-
-        xptr = REAL(xdata);
-        xm = c_mean(xptr, nobs);
-        xsd = sqrt(c_sse(xptr, xm, nobs) / (nobs - 1));
-        statistic = 2 * nobs * c_micg(xptr, xm, xsd, yptr, lly, nobs, df);
-        pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
-
-      }/*ELSE*/
+      pvalue[i] = 1;
+      continue;
 
     }/*THEN*/
 
-  }/*FOR*/
+    /* extract the variable under test, which may be discrete or continuous. */
+    tabular_subset_columns(&dtx, &dtx_cur, &i, 1);
+    xdiscrete = dtx_cur.m.flag[0].discrete;
 
-  return statistic;
+    if (ydiscrete && xdiscrete) {
 
-}/*UT_MICG_COMPLETE*/
-
-double ut_micg_with_missing(SEXP xx, SEXP yy, int nobs, int ntests,
-    double *pvalue, double *df) {
-
-int i = 0, nc = 0, xtype = 0, ytype = TYPEOF(yy), lly = 0, disc_lvls = 0;
-int *disc_ptr = NULL;
-double statistic = 0, *cont_ptr = NULL;
-void *yptr = NULL;
-SEXP xdata;
-
-  yptr = DATAPTR(yy);
-  if (ytype == INTSXP)
-    lly = NLEVELS(yy);
-
-  for (i = 0; i < ntests; i++) {
-
-    xdata = VECTOR_ELT(xx, i);
-    xtype = TYPEOF(xdata);
-
-    if ((ytype == INTSXP) && (xtype == INTSXP)) {
-
-      /* if both nodes are discrete, the test reverts back to a discrete
-       * mutual information test which handles missing data internally. */
-      statistic = c_chisqtest(INTEGER(xdata), NLEVELS(xdata), yptr, lly,
+      /* if both nodes are discrete, use a discrete test. */
+      statistic = c_chisqtest(dtx_cur.dcol[0], dtx_cur.nlvl[0], yptr, lly,
                     nobs, df, MI, TRUE);
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*THEN*/
-    else if ((ytype == REALSXP) && (xtype == REALSXP)) {
+    else if (!ydiscrete && !xdiscrete) {
 
-      /* if both nodes are continuous, the test reverts back to a Gaussian
-       * mutual information test which handles missing data in estimating
-       * the correlation */
-      statistic = c_cor_with_missing(REAL(xdata), yptr, nobs, NULL, NULL,
-                    NULL, NULL, &nc);
+      /* if both nodes are continuous, use a Gaussian test. */
+      if (complete) {
+
+        xptr = dtx_cur.ccol[0];
+        xm = c_mean(xptr, nobs);
+        xsd = c_sse(xptr, xm, nobs);
+        statistic = c_fast_cor(xptr, yptr, nobs, xm, ym, xsd, ysd);
+        n = nobs;
+
+      }/*THEN*/
+      else {
+
+        statistic = c_cor_with_missing(dtx_cur.ccol[0], yptr, nobs, NULL, NULL,
+                      NULL, NULL, &nc);
+        n = nc;
+
+      }/*ELSE*/
+
       *df = 1;
-      statistic = 2 * nc * cor_mi_trans(statistic);
+      statistic = 2 * n * cor_mi_trans(statistic);
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*THEN*/
     else {
 
-      if (xtype == INTSXP) {
+      /* one node is discrete and the other continuous. */
+      if (xdiscrete) {
 
-        disc_ptr = INTEGER(xdata);
-        disc_lvls = NLEVELS(xdata);
+        disc_ptr = dtx_cur.dcol[0];
+        disc_lvls = dtx_cur.nlvl[0];
         cont_ptr = yptr;
 
       }/*THEN*/
@@ -326,35 +260,55 @@ SEXP xdata;
 
         disc_ptr = yptr;
         disc_lvls = lly;
-        cont_ptr = REAL(xdata);
+        cont_ptr = dtx_cur.ccol[0];
 
       }/*ELSE*/
 
-      statistic = c_micg_with_missing(cont_ptr, disc_ptr, disc_lvls,
-                    nobs, df, &nc);
-      statistic *= 2 * nc;
+      if (complete) {
+
+        statistic = 2 * nobs * c_micg(cont_ptr, disc_ptr, disc_lvls, nobs, df,
+                                  NULL, FALSE);
+
+      }/*THEN*/
+      else {
+
+        statistic = c_micg(cont_ptr, disc_ptr, disc_lvls, nobs, df, &nc, TRUE);
+        statistic *= 2 * nc;
+
+      }/*ELSE*/
+
       pvalue[i] = pchisq(statistic, *df, FALSE, FALSE);
 
     }/*ELSE*/
 
   }/*FOR*/
 
+  FreeTAB(dtx_cur);
+
   return statistic;
 
-}/*UT_MICG_WITH MISSING*/
+}/*UT_MICG*/
 
 /* discrete permutation tests. */
-double ut_dperm(SEXP xx, SEXP yy, int nobs, int ntests, double *pvalue,
-    double *df, test_e type, int B, double a) {
+double ut_dperm(tabular dtx, tabular dty, double *pvalue, double *df,
+    test_e type, int B, double a) {
 
-int i = 0, *xptr = NULL, *yptr = INTEGER(yy);
-int llx = 0, lly = NLEVELS(yy);
+int i = 0, ntests = dtx.m.ncols, nobs = dtx.m.nobs;
+int llx = 0, lly = dty.nlvl[0], *xptr = NULL, *yptr = dty.dcol[0];
 double statistic = 0;
-SEXP xdata;
 
   for (i = 0; i < ntests; i++) {
 
-    DISCRETE_SWAP_X();
+    /* latent variables make the table empty: independence. */
+    if (dty.m.flag[0].latent || dtx.m.flag[i].latent) {
+
+      pvalue[i] = 1;
+      continue;
+
+    }/*THEN*/
+
+    xptr = dtx.dcol[i];
+    llx = dtx.nlvl[i];
     c_mcarlo(xptr, llx, yptr, lly, nobs, B, &statistic, pvalue + i,
       a, type, df);
 
@@ -365,12 +319,12 @@ SEXP xdata;
 }/*UT_DPERM*/
 
 /* continuous permutation tests. */
-double ut_gperm(SEXP xx, SEXP yy, int nobs, int ntests, double *pvalue,
-    test_e type, int B, double a, bool complete) {
+double ut_gperm(tabular dtx, tabular dty, double *pvalue, test_e type, int B,
+    double a, bool complete) {
 
-int i = 0, k = 0, nc = nobs;
-double *yptr = REAL(yy), *xptr = NULL, *yptr_complete = NULL, *xptr_complete = NULL;
-double statistic = 0;
+int i = 0, k = 0, ntests = dtx.m.ncols, nobs = dtx.m.nobs, nc = nobs;
+double *yptr = dty.ccol[0], *xptr = NULL;
+double *yptr_complete = NULL, *xptr_complete = NULL, statistic = 0;
 
   if (!complete) {
 
@@ -386,7 +340,15 @@ double statistic = 0;
 
   for (i = 0; i < ntests; i++) {
 
-    xptr = REAL(VECTOR_ELT(xx, i));
+    /* latent variables leave no complete cases: independence. */
+    if (dty.m.flag[0].latent || dtx.m.flag[i].latent) {
+
+      pvalue[i] = 1;
+      continue;
+
+    }/*THEN*/
+
+    xptr = dtx.ccol[i];
 
     if (!complete) {
 
@@ -423,30 +385,3 @@ double statistic = 0;
   return statistic;
 
 }/*UT_GPERM*/
-
-/* user-provided test function. */
-double ut_custom(SEXP x, SEXP y, SEXP data, SEXP custom_fn, SEXP custom_args,
-    double *pvalue) {
-
-double statistic = 0;
-int i = 0;
-SEXP xi;
-
-  PROTECT(xi = allocVector(STRSXP, 1));
-
-  for (i = 0; i < length(x); i++) {
-
-    /* iterate over the nodes, one at a time... */
-    SET_STRING_ELT(xi, 0 , STRING_ELT(x, i));
-    /* ... compute the test statistic, and fill the p-value array. */
-    statistic = custom_test_function(xi, y, R_NilValue, data, custom_fn,
-                  custom_args, pvalue + i);
-
-  }/*FOR*/
-
-  UNPROTECT(1);
-
-  return statistic;
-
-}/*UT_CUSTOM*/
-

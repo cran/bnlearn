@@ -87,16 +87,16 @@ parents = function(x, node) {
   # at least one parent node is needed.
   if (missing(value))
     stop("no parent specified.")
-  # node must be a valid node label.
-  if (!any(value %in% names(x$nodes)))
-    stop("node not present in the graph.")
+  # node must be a valid node label; an empty set removes all the parents.
+  if (!identical(value, character(0)))
+    check.nodes(nodes = value, graph = x)
 
   # remove duplicate labels from value.
   value = unique(value)
   # drop the parents which are not listed for inclusion.
-  to.be.dropped = x$nodes[[node]]$parents[x$nodes[[node]]$parents %!in% value]
+  to.be.dropped = x$nodes[[node]]$parents[x$nodes[[node]]$parents %notin% value]
   # add only the nodes that were not already there.
-  to.be.added = value[value %!in% x$nodes[[node]]$parents]
+  to.be.added = value[value %notin% x$nodes[[node]]$parents]
 
   if (debug) {
 
@@ -157,16 +157,17 @@ children = function(x, node) {
   # a node is needed.
   if (missing(value))
     stop("no children specified.")
-  # node must be a valid node label.
-  if (!any(value %in% names(x$nodes)))
-    stop("node not present in the graph.")
+  # node must be a valid node label; an empty set removes all the children.
+  if (!identical(value, character(0)))
+    check.nodes(nodes = value, graph = x)
 
   # remove duplicate labels from value.
   value = unique(value)
   # drop the parents which are not listed for inclusion.
-  to.be.dropped = x$nodes[[node]]$children[x$nodes[[node]]$children %!in% value]
+  to.be.dropped =
+    x$nodes[[node]]$children[x$nodes[[node]]$children %notin% value]
   # add only the nodes that were not already there.
-  to.be.added = value[value %!in% x$nodes[[node]]$children]
+  to.be.added = value[value %notin% x$nodes[[node]]$children]
 
   if (debug) {
 

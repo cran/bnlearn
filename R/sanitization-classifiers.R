@@ -50,6 +50,8 @@ check.classifier.prior = function(prior, training) {
       stop("the prior distribution and the training variable have a different number of levels.")
     if (!is.nonnegative.vector(prior))
       stop("the prior distribution must be expressed as a probability vector.")
+    if (sum(prior) == 0)
+      stop("the prior distribution must have at least one positive probability.")
 
     # make sure the prior probabilities sum to one.
     prior = prior / sum(prior)

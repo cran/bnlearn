@@ -9,14 +9,19 @@ intervention.backend = function(scm, evidence) {
   fixed = names(evidence)
   nodes = names(scm$nodes)
   # remove all parents of nodes in the evidence.
-  scm$arcs = scm$arcs[scm$arcs[, "to"] %!in% fixed, , drop = FALSE]
+  scm$arcs = scm$arcs[scm$arcs[, "to"] %notin% fixed, , drop = FALSE]
   # update the metadata.
   for (f in fixed) {
 
     # remove the link to the exogenous parent.
     exo = scm$nodes[[f]]$exogenous
     scm$nodes[[f]]$exogenous = character(0)
-    scm$nodes[[exo]]$factual = character(0)
+
+    if (f %in% scm$roles$counterfactual)
+      scm$nodes[[exo]]$counterfactual = character(0)
+    else
+      scm$nodes[[exo]]$factual = character(0)
+
     # remove the link to the factual parents.
     for (pa in scm$nodes[[f]]$parents) {
 
@@ -55,7 +60,7 @@ intervention.backend.fitted = function(x, evidence) {
       cur$sd = 0
       # reset fitted values and residuals.
       if (!is.null(cur$fitted.values) && !all(is.na(cur$fitted.values)))
-        cur$residuals = rep(fix, length(cur$fitted.values))
+        cur$fitted.values = rep(fix, length(cur$fitted.values))
       if (!is.null(cur$residuals) && !all(is.na(cur$residuals)))
         cur$residuals = rep(0, length(cur$residuals))
 
@@ -78,7 +83,7 @@ intervention.backend.fitted = function(x, evidence) {
       cur$sd = 0
       # reset fitted values and residuals.
       if (!is.null(cur$fitted.values) && !all(is.na(cur$fitted.values)))
-        cur$residuals = rep(fix, length(cur$fitted.values))
+        cur$fitted.values = rep(fix, length(cur$fitted.values))
       if (!is.null(cur$residuals) && !all(is.na(cur$residuals)))
         cur$residuals = rep(0, length(cur$residuals))
 
@@ -109,13 +114,13 @@ intervention.backend.fitted = function(x, evidence) {
 
         # structural zeroes with probability 1.
         cur$inflation = c("(Intercept)" = Inf)
-        cur$succprob = c("(Intercept)" = 0)
+        cur$prsucc = c("(Intercept)" = 0)
         cur$failures = 0
 
       }#THEN
       else {
 
-        stop("unsupported.")
+        stop("interventions on zero-inflated negative binomial nodes can only set them to zero (node ", node, ").")
 
       }#THEN
 
@@ -157,7 +162,7 @@ twin.backend = function(scm) {
   dupes = duplicated(all.nodes)
   if (any(dupes))
     stop("duplicated node labels in twin network: ",
-         paste(paste0("'", unique(all.nodes[dupes]), "'"), collapse = ", "), ".")
+         sQuote(unique(all.nodes[dupes])), ".")
 
   # add the metadata for the counterfactual nodes.
   for (f in scm$roles$factual)
@@ -216,7 +221,7 @@ twin.backend.fitted = function(x) {
   dupes = duplicated(all.nodes)
   if (any(dupes))
     stop("duplicated node labels in twin network: ",
-         paste(paste0("'", unique(all.nodes[dupes]), "'"), collapse = ", "), ".")
+         sQuote(unique(all.nodes[dupes])), ".")
 
   twin.network = vector(length(all.nodes), mode = "list")
   names(twin.network) = all.nodes
@@ -304,8 +309,12 @@ counterfactual.backend.fitted = function(full.twin, evidence, merging = TRUE) {
   ctf.twin = intervention.backend.fitted(full.twin, evidence = evidence)
 
   # either return the twin network as is...
-  if (!merging)
+  if (!merging) {
+
+    class(ctf.twin) = c("bn.fit", "bn.twin", "bn.ctf", "bn.fit.gnet")
     return(ctf.twin)
+
+  }#THEN
 
   # ... or perform the node merging on the structure.
   twin.dag = bn.net(ctf.twin)
@@ -357,23 +366,29 @@ counterfactual.node.merging = function(twin, evidence) {
   # node that have the same distribution as their factual counterparts and
   # rewire outgoing arcs.
   ctf.nodes = twin$roles$counterfactual
-  to.drop = character(0)
+  # counterfactual nodes that are targets of interventions, and all their
+  # descendants, differ from the corresponding factual nodes.
+  to.keep = intersect(ctf.nodes, names(evidence))
 
-  for (node in ctf.nodes) {
+  repeat {
 
-    # counterfactual nodes that are target of interventions are now different
-    # from the corresponding factual node.
-    if (node %in% names(evidence))
-      next
+    candidates = setdiff(ctf.nodes, to.keep)
+    affected = vapply(candidates, function(node) {
 
-    # therefore, the children of such nodes cannot be merged either.
-    if (any(twin$nodes[[node]]$parents %in% names(evidence)))
-      next
+      any(twin$nodes[[node]]$parents %in% to.keep)
 
-    # for other nodes, remove the counterfactual node.
-    to.drop = c(to.drop, node)
+    }, logical(1))
+    affected = candidates[affected]
 
-  }#FOR
+    if (length(affected) == 0)
+      break
+
+    to.keep = c(to.keep, affected)
+
+  }#REPEAT
+
+  # all the other counterfactual nodes can be merged.
+  to.drop = setdiff(ctf.nodes, to.keep)
 
   # adjust the metadata for each counterfactual node to be dropped by...
   for (node in to.drop) {

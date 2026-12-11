@@ -1,12 +1,12 @@
 #include "../../include/rcore.h"
 #include "../../include/globals.h"
 #include "../../include/graph.h"
-#include "../../math/linear.algebra.h"
 #include "../../minimal/data.frame.h"
 #include "../../minimal/strings.h"
 
 /* adjusted arc counting for boot.strength(). */
-SEXP bootstrap_strength_counters(SEXP prob, SEXP weight, SEXP arcs, SEXP nodes) {
+SEXP bootstrap_strength_counters(SEXP prob, SEXP weight, SEXP arcs,
+    SEXP nodes) {
 
 int i = 0, j = 0, n = length(nodes), *a = NULL;
 double *p = NULL, *w = NULL;
@@ -24,9 +24,7 @@ SEXP amat;
 
     for (j = 0; j < n; j++) {
 
-      /* increase the counter of 1/2 for an undirected arc (the other half
-       * is added to the symmetric element in the matrix) or of 1 for a
-       * direcxted arc. */
+      /* add 1/2 for each direction of undirected arcs, 1 for directed arcs. */
       if (a[CMC(i, j, n)] == 1) {
 
         if (a[CMC(j, i, n)] == 1)
@@ -49,8 +47,8 @@ SEXP amat;
 SEXP bootstrap_arc_coefficients(SEXP prob, SEXP nodes) {
 
 int i = 0, j = 0, k = 0, narcs = 0, nnodes = length(nodes);
-double *p = NULL, *s = NULL, *d = NULL, tol = MACHINE_TOL;;
-SEXP res, rownames, from, to, str, dir;
+double *p = NULL, *s = NULL, *d = NULL, tol = MACHINE_TOL;
+SEXP res, from, to, str, dir;
 
   /* compute the dimension of the arcs set. */
   narcs = nnodes * (nnodes - 1);
@@ -61,8 +59,7 @@ SEXP res, rownames, from, to, str, dir;
   PROTECT(str = allocVector(REALSXP, narcs));
   PROTECT(dir = allocVector(REALSXP, narcs));
 
-  /* dereference the probability matrix and the coefficients once and
-   * for all. */
+  /* dereference the probability matrix and the coefficients once. */
   p = REAL(prob);
   s = REAL(str);
   d = REAL(dir);
@@ -95,38 +92,27 @@ SEXP res, rownames, from, to, str, dir;
 
   }/*FOR*/
 
-  /* allocate and initialize the return value. */
+  /* assemble the return value from the four columns. */
   PROTECT(res = allocVector(VECSXP, 4));
-
-  /* allocate, initialize and set the class name. */
-  setAttrib(res, R_ClassSymbol, mkString("data.frame"));
-
-  /* allocate, initialize and set row names. */
-  PROTECT(rownames = allocVector(INTSXP, narcs));
-  for (i = 0; i < narcs; i++)
-    INTEGER(rownames)[i] = i + 1;
-  setAttrib(res, R_RowNamesSymbol, rownames);
-
-  /* set column names. */
   setAttrib(res, R_NamesSymbol,
     mkStringVec(4, "from", "to", "strength", "direction"));
-
-  /* attach the four columns. */
   SET_VECTOR_ELT(res, 0, from);
   SET_VECTOR_ELT(res, 1, to);
   SET_VECTOR_ELT(res, 2, str);
   SET_VECTOR_ELT(res, 3, dir);
+  /* make it a data frame. */
+  minimal_data_frame(res, narcs);
 
-  UNPROTECT(6);
+  UNPROTECT(5);
   return res;
 
 }/*BOOTSTRAP_ARC_COEFFICIENTS*/
 
-/* reduce multiple boostrap strength R objects. */
+/* reduce multiple bootstrap strength R objects. */
 SEXP bootstrap_reduce(SEXP x) {
 
 int i = 0, j = 0, reps = length(x), nrow = 0;
-double *str = NULL, *dir = NULL, *temp = NULL;
+double *str = NULL, *dir = NULL, *s = NULL, *d = NULL;
 SEXP result, df, strength, direction;
 
   /* allocate return value. */
@@ -144,32 +130,32 @@ SEXP result, df, strength, direction;
   /* allocate the remaining two columns. */
   PROTECT(strength = allocVector(REALSXP, nrow));
   str = REAL(strength);
+  memset(str, '\0', nrow * sizeof(double));
   PROTECT(direction = allocVector(REALSXP, nrow));
   dir = REAL(direction);
-  /* just copy over strength and direction. */
-  memcpy(str, REAL(VECTOR_ELT(df, 2)), nrow * sizeof(double));
-  memcpy(dir, REAL(VECTOR_ELT(df, 3)), nrow * sizeof(double));
+  memset(dir, '\0', nrow * sizeof(double));
 
-  for (i = 1; i < reps; i++) {
+  for (i = 0; i < reps; i++) {
 
-    /* extract the data frame from the list. */
     df = VECTOR_ELT(x, i);
-    /* accumulate strength. */
-    temp = REAL(VECTOR_ELT(df, 2));
-    for (j = 0; j < nrow; j++)
-      str[j] += temp[j];
-    /* accumulate direction. */
-    temp = REAL(VECTOR_ELT(df, 3));
-    for (j = 0; j < nrow; j++)
-      dir[j] += temp[j];
+    s = REAL(VECTOR_ELT(df, 2));
+    d = REAL(VECTOR_ELT(df, 3));
+
+    /* accumulate the strength, and the direction weighted by it. */
+    for (j = 0; j < nrow; j++) {
+
+      str[j] += s[j];
+      dir[j] += s[j] * d[j];
+
+    }/*FOR*/
 
   }/*FOR*/
 
-  /* normalize dividing by the number of data frames. */
+  /* the direction is relative to the total strength. */
   for (j = 0; j < nrow; j++) {
 
+    dir[j] = (str[j] > 0) ? dir[j] / str[j] : 0;
     str[j] /= reps;
-    dir[j] /= reps;
 
   }/*FOR*/
 

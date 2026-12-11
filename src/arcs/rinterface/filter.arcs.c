@@ -1,19 +1,19 @@
-#include "../include/rcore.h"
-#include "../core/uppertriangular.h"
-#include "../include/graph.h"
-#include "../minimal/common.h"
-#include "../minimal/strings.h"
-#include "../minimal/unique.h"
+#include "../../include/rcore.h"
+#include "../../core/uppertriangular.h"
+#include "../../include/graph.h"
+#include "../../minimal/common.h"
+#include "../../minimal/strings.h"
+#include "../../minimal/unique.h"
 
 /* remove duplicate arcs from the arc set. */
-SEXP unique_arcs(SEXP arcs, SEXP nodes, SEXP warn) {
+SEXP unique_arcs(SEXP arcs, SEXP nodes) {
 
-  return c_unique_arcs(arcs, nodes, isTRUE(warn));
+  return c_unique_arcs(arcs, nodes);
 
 }/*UNIQUE_ARCS*/
 
 /* C-level interface to unique_arcs. */
-SEXP c_unique_arcs(SEXP arcs, SEXP nodes, bool warnlevel) {
+SEXP c_unique_arcs(SEXP arcs, SEXP nodes) {
 
 int i = 0, k = 0, nrow = 0, uniq_rows = 0;
 int *dup_arc = NULL;
@@ -23,18 +23,17 @@ SEXP result, arc_id, dup;
   if (length(arcs) == 0)
     return arcs;
 
-  /* there really is a non-empty arc set, process it. */
   nrow = length(arcs)/2;
 
   /* match the node labels in the arc set. */
-  PROTECT(arc_id = arc_hash(arcs, nodes, FALSE, FALSE));
+  PROTECT(arc_id = arcs2coords(arcs, nodes, FALSE));
   /* check which are duplicated. */
   PROTECT(dup = duplicated(arc_id, FALSE));
-  dup_arc = INTEGER(dup);
+  dup_arc = LOGICAL(dup);
 
   /* count how many are not. */
   for (i = 0; i < nrow; i++)
-    if (dup_arc[i] == 0)
+    if (!dup_arc[i])
       uniq_rows++;
 
   /* if there is no duplicate arc simply return the original arc set. */
@@ -45,17 +44,13 @@ SEXP result, arc_id, dup;
 
   }/*THEN*/
 
-  /* warn the user if told to do so. */
-  if (warnlevel > 0)
-    warning("removed %d duplicate arcs.", nrow - uniq_rows);
-
   /* allocate and initialize the return value. */
   PROTECT(result = allocMatrix(STRSXP, uniq_rows, 2));
 
   /* store the correct arcs in the return value. */
   for (i = 0, k = 0; i < nrow; i++) {
 
-    if (dup_arc[i] != 0)
+    if (dup_arc[i])
       continue;
 
     SET_STRING_ELT(result, k, STRING_ELT(arcs, i));
@@ -64,7 +59,7 @@ SEXP result, arc_id, dup;
 
   }/*FOR*/
 
-  /* allocate, initialize and set the column names. */
+  /* set the column names. */
   setDimNames(result, R_NilValue, mkStringVec(2, "from", "to"));
 
   UNPROTECT(3);
@@ -96,8 +91,7 @@ SEXP result, labels, try, arc_id;
   PROTECT(arc_id = allocVector(INTSXP, nrow));
   id = INTEGER(arc_id);
 
-  /* fill the checklist with the UPTRI() coordinates, which uniquely
-   * identify an arc modulo its direction. */
+  /* fill the checklist with the UPTRI coordinates, ignoring the direction. */
   for (i = 0; i < nrow; i++)
     id[i] = UPTRI(coords[i], coords[i + nrow], nlvls);
 

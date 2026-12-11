@@ -8,7 +8,7 @@ static double c_jt_var(int num, int *ni, int llx, int *nj, int lly);
 
 static double c_jt_stat(int **n, int *ni, int llx, int lly);
 
-/* unconditional Jonckheere-Terpstra asymptotic test for use in C code. */
+/* unconditional Jonckheere-Terpstra asymptotic test. */
 double c_jt(int *xx, int llx, int *yy, int lly, int num) {
 
 double stat = 0, mean = 0, var = 0, res = 0;
@@ -18,19 +18,16 @@ counts2d joint = { 0 };
   joint = new_2d_table(llx, lly, TRUE);
   fill_2d_table(xx, yy, &joint, num);
 
-  /* if there are no complete data points, or if there is just a single complete
-   * observation, return independence. */
+  /* no complete observations, or just one: independence. */
   if (joint.nobs <= 1)
     goto free_and_return;
 
-  /* compute the test statistic, its mean and it variance. */
+  /* compute the test statistic, its mean and its variance. */
   stat = c_jt_stat(joint.n, joint.ni, joint.llx, joint.lly);
   mean = c_jt_mean(joint.nobs, joint.ni, joint.llx);
   var = c_jt_var(joint.nobs, joint.ni, joint.llx, joint.nj, joint.lly);
 
-  /* standardize before returning so to make the test invariant to
-   * the order of the variables; if the variance is zero return zero
-   * to imply independence. */
+  /* standardize to make the test symmetric (0 for zero variance). */
   res = (var < MACHINE_TOL) ? 0 : (stat - mean) / sqrt(var);
 
 free_and_return:
@@ -41,7 +38,7 @@ free_and_return:
 
 }/*C_JT*/
 
-/* conditional Jonckheere-Terpstra asymptotic test for use in C code. */
+/* conditional Jonckheere-Terpstra asymptotic test. */
 double c_cjt(int *xx, int llx, int *yy, int lly, int *zz, int llz, int num) {
 
 int k = 0;
@@ -61,8 +58,9 @@ counts3d joint = { 0 };
 
     stat += c_jt_stat(joint.n[k], joint.ni[k], joint.llx, joint.lly) -
               c_jt_mean(joint.nk[k], joint.ni[k], joint.llx);
-    var = c_jt_var(joint.nk[k], joint.ni[k], joint.llx, joint.nj[k], joint.lly);
-    if (!ISNAN(var) && (var > MACHINE_TOL))
+    var = c_jt_var(joint.nk[k], joint.ni[k], joint.llx, joint.nj[k],
+            joint.lly);
+    if (var > MACHINE_TOL)
       tvar += var;
 
   }/*FOR*/
@@ -74,19 +72,19 @@ counts3d joint = { 0 };
 
 }/*C_CJT*/
 
-/* asymptotic expected value of the Jonkheere-Terpstra test statistic. */
+/* asymptotic expected value of the Jonckheere-Terpstra test statistic. */
 static double c_jt_mean(int num, int *ni, int llx) {
 
-double res = (double)(num * num);
+double res = (double)num * num;
 
   for (int i = 0; i < llx; i++)
-    res -= ni[i] * ni[i];
+    res -= (double)ni[i] * ni[i];
 
   return res / 4;
 
 }/*C_JT_MEAN*/
 
-/* asymptotic variance of the Jonkheere-Terpstra test statistic. */
+/* asymptotic variance of the Jonckheere-Terpstra test statistic. */
 static double c_jt_var(int num, int *ni, int llx, int *nj, int lly) {
 
 int i = 0, j = 0;
@@ -96,22 +94,22 @@ double res = 0, t1 = 0, t2 = 0, t3 = 0;
   /* numerator, first term. */
   U1 = (double)(num) * (double)(num - 1) * (double)(2 * num + 5);
   for (i = 0; i < llx; i++)
-    U1 -= (double)(ni[i]) * (double)(ni[i] -1) * (double)(2 * ni[i] + 5);
+    U1 -= (double)(ni[i]) * (double)(ni[i] - 1) * (double)(2 * ni[i] + 5);
   for (j = 0; j < lly; j++)
-    U1 -= (double)(nj[j]) * (double)(nj[j] -1) * (double)(2 * nj[j] + 5);
+    U1 -= (double)(nj[j]) * (double)(nj[j] - 1) * (double)(2 * nj[j] + 5);
 
   /* numerator, second term. */
   for (i = 0; i < llx; i++)
-    U2a += (double)(ni[i]) * (double)(ni[i]  - 1) * (double)(ni[i] - 2);
+    U2a += (double)(ni[i]) * (double)(ni[i] - 1) * (double)(ni[i] - 2);
   for (j = 0; j < lly; j++)
-    U2b += (double)(nj[j]) * (double)(nj[j]  - 1) * (double)(nj[j] - 2);
+    U2b += (double)(nj[j]) * (double)(nj[j] - 1) * (double)(nj[j] - 2);
   U2 = U2a * U2b;
 
   /* numerator, third term. */
   for (i = 0; i < llx; i++)
-    U3a += (double)(ni[i]) * (double)(ni[i]  - 1);
+    U3a += (double)(ni[i]) * (double)(ni[i] - 1);
   for (j = 0; j < lly; j++)
-    U3b += (double)(nj[j]) * (double)(nj[j]  - 1);
+    U3b += (double)(nj[j]) * (double)(nj[j] - 1);
   U3 = U3a * U3b;
 
   /* terms in the denominators. */
@@ -119,7 +117,12 @@ double res = 0, t1 = 0, t2 = 0, t3 = 0;
   t2 = 36 * (double)(num) * (double)(num - 1) * (double)(num - 2);
   t3 = 8 * (double)(num) * (double)(num - 1);
 
-  res = U1/t1 + U2/t2 + U3/t3;
+  /* the second and third terms vanish for small samples. */
+  res = U1/t1;
+  if (num > 2)
+    res += U2/t2;
+  if (num > 1)
+    res += U3/t3;
 
   return res;
 
@@ -142,7 +145,8 @@ double res = 0, ni2 = 0, wi = 0, w = 0;
         for (t = 0, wi = 0; t < s; t++)
           wi += n[i][t] + n[j][t];
 
-        w += (wi + ((double)(n[i][s]) + (double)(n[j][s]) + 1)/2) * (double)(n[i][s]);
+        w += (wi + ((double)(n[i][s]) + (double)(n[j][s]) + 1)/2) *
+               (double)(n[i][s]);
 
       }/*FOR*/
 
@@ -156,7 +160,7 @@ double res = 0, ni2 = 0, wi = 0, w = 0;
 
 }/*C_JT_STAT*/
 
-/* compute the centered Jonckheere-Terpstra statistic. */
+/* compute the centred Jonckheere-Terpstra statistic. */
 double jt_centered_kernel(counts2d table) {
 
   return c_jt_stat(table.n, table.ni, table.llx, table.lly) -
@@ -164,7 +168,7 @@ double jt_centered_kernel(counts2d table) {
 
 }/*JT_CENTERED_KERNEL*/
 
-/* compute the conditional centered Jonckheere-Terpstra statistic. */
+/* compute the conditional centred Jonckheere-Terpstra statistic. */
 double cjt_centered_kernel(counts3d table) {
 
 long double res = 0;
@@ -174,7 +178,7 @@ long double res = 0;
 
     /* this one is never observed, skip. */
     if (table.nk[k] == 0)
-       continue;
+      continue;
 
     res += c_jt_stat(table.n[k], table.ni[k], table.llx, table.lly) -
              c_jt_mean(table.nk[k], table.ni[k], table.llx);
@@ -192,18 +196,15 @@ double jt_var_kernel(counts2d table) {
 
 }/*JT_VAR_KERNEL*/
 
-/* compute the asymptotic variance of the conditional Jonckheere-Terpstra
- * statistic. */
+/* asymptotic variance of the conditional Jonckheere-Terpstra statistic. */
 double cjt_var_kernel(counts3d table) {
 
 long double res = 0;
-double var = 0;
 
   for (int k = 0; k < table.llz; k++) {
 
-    var = c_jt_var(table.nk[k], table.ni[k], table.llx, table.nj[k], table.lly);
-    if (!ISNAN(var))
-      res += var;
+    res += c_jt_var(table.nk[k], table.ni[k], table.llx, table.nj[k],
+             table.lly);
 
   }/*FOR*/
 

@@ -6,7 +6,7 @@
 #include "../minimal/data.frame.h"
 
 /* remove one variable in each highly-correlated pair. */
-SEXP dedup (SEXP data, SEXP threshold, SEXP complete, SEXP debug) {
+SEXP dedup(SEXP data, SEXP threshold, SEXP debug) {
 
 int i = 0, j = 0, k = 0, dropped = 0, nc = 0;
 double *mean = NULL, *sse = NULL, *xx = NULL, *yy = NULL;
@@ -18,9 +18,7 @@ SEXP result, colnames;
 tabular dt = { 0 };
 
   /* extract the columns from the data frame. */
-  dt = tabular_from_SEXP(data, 0, 0);
-  meta_init_flags(&(dt.m), 0, complete, R_NilValue);
-  meta_copy_names(&(dt.m), 0, data);
+  dt = tabular_from_SEXP(data, 0, 0, R_NilValue);
   /* set up the vectors for the pairwise complete observations. */
   xx = Calloc1D(dt.m.nobs, sizeof(double));
   yy = Calloc1D(dt.m.nobs, sizeof(double));
@@ -69,7 +67,8 @@ tabular dt = { 0 };
 
         /* compute the covariance. */
         for (i = 0, sum = 0; i < dt.m.nobs; i++)
-          sum += (dt.ccol[j][i] - cur_mean[0]) * (dt.ccol[k][i] - cur_mean[1]);
+          sum += (dt.ccol[j][i] - cur_mean[0]) *
+                 (dt.ccol[k][i] - cur_mean[1]);
 
       }/*THEN*/
       else {
@@ -84,9 +83,7 @@ tabular dt = { 0 };
 
         }/*FOR*/
 
-
-        /* if there are no complete observations, take the variables to be
-         * independent. */
+        /* no complete observations: the variables are independent. */
         if (nc == 0)
           continue;
 
@@ -111,7 +108,7 @@ tabular dt = { 0 };
       if (fabsl(sum) > t) {
 
         if (debugging)
-          Rprintf("%s is collinear with %s, dropping %s with COR = %.4Lf\n",
+          Rprintf("  @ %s is collinear with %s, dropping %s (correlation: %.4Lf).\n",
             dt.m.names[j], dt.m.names[k], dt.m.names[k], sum);
 
         /* flag the variable for removal. */

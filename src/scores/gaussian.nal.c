@@ -1,35 +1,38 @@
 #include "../include/rcore.h"
 #include "../core/allocations.h"
+#include "../core/data.table.h"
 #include "../include/globals.h"
 #include "../math/linear.algebra.h"
 #include "../minimal/common.h"
 #include "../minimal/data.frame.h"
+#include "scores.h"
 
-double glik_incomplete(SEXP x, double k) {
+/* node-average log-likelihood of a Gaussian root node. */
+double glik_incomplete(double *xx, int nobs, double k) {
 
-int i = 0, num = length(x), nc = 0;
-double *xx = REAL(x), res  = 0, xm = 0, sd = 0;
+int i = 0, nc = 0;
+double res = 0, xm = 0, sd = 0;
 
-  c_ols(NULL, xx, num, 0, NULL, NULL, &xm, &sd, &nc, TRUE);
+  c_ols(NULL, xx, nobs, 0, NULL, NULL, &xm, &sd, &nc, TRUE);
 
   /* compute the log-likelihood. */
   if ((sd < MACHINE_TOL) || (nc == 0)) {
 
-    /* singular distributions and those with no locally-complete observations
-     * are scored to prevent their selection in structure learning. */
+    /* singular models or no locally-complete observations: -Inf. */
     res = R_NegInf;
 
   }/*THEN*/
   else {
 
-    for (i = 0; i < num; i++)
+    for (i = 0; i < nobs; i++)
       if (!ISNAN(xx[i]))
         res += dnorm(xx[i], xm, (double)sd, TRUE);
 
     /* average over the locally-complete data... */
     res /= nc;
+
     /* and add the penalty term, scaled by the original sample size. */
-    res -= k / num * 2;
+    res -= k / nobs * 2;
 
   }/*ELSE*/
 
@@ -37,71 +40,83 @@ double *xx = REAL(x), res  = 0, xm = 0, sd = 0;
 
 }/*GLIK_INCOMPLETE*/
 
-double cglik_incomplete(SEXP x, SEXP data, SEXP parents, double k) {
+/* node-average log-likelihood of a Gaussian node given its parents. */
+double cglik_incomplete(double *xx, int nobs, double **dd, int ncol,
+    double k) {
 
-int i = 0, nrow = length(x), ncol = length(parents), nc = 0;
-double *xx = REAL(x), **dd = NULL, res = 0, *fitted = NULL, sd = 0;
-SEXP data_x;
+int i = 0, nc = 0;
+double res = 0, *fitted = NULL, sd = 0;
 
-  /* dereference the data. */
-  PROTECT(data_x = c_dataframe_column(data, parents, FALSE, FALSE));
-  dd = Calloc1D(ncol, sizeof(double *));
-  for (i = 0; i < ncol; i++)
-    dd[i] = REAL(VECTOR_ELT(data_x, i));
   /* allocate the fitted values. */
-  fitted = Calloc1D(nrow, sizeof(double));
+  fitted = Calloc1D(nobs, sizeof(double));
 
-  c_ols(dd, xx, nrow, ncol, fitted, NULL, NULL, &sd, &nc, TRUE);
+  c_ols(dd, xx, nobs, ncol, fitted, NULL, NULL, &sd, &nc, TRUE);
 
   /* compute the log-likelihood. */
   if ((sd < MACHINE_TOL) || (nc == 0)) {
 
-    /* singular distributions and those with no locally-complete observations
-     * are scored to prevent their selection in structure learning. */
+    /* singular models or no locally-complete observations: -Inf. */
     res = R_NegInf;
 
   }/*THEN*/
   else {
 
-    for (i = 0; i < nrow; i++)
+    for (i = 0; i < nobs; i++)
       if (!ISNAN(fitted[i]) && !ISNAN(xx[i]))
         res += dnorm(xx[i], fitted[i], (double)sd, TRUE);
 
     /* average over the locally-complete data... */
     res /= nc;
+
     /* and add the penalty term, scaled by the original sample size. */
-    res -= k / nrow * (ncol + 2);
+    res -= k / nobs * (ncol + 2);
 
   }/*ELSE*/
 
   Free1D(fitted);
-  Free1D(dd);
-
-  UNPROTECT(1);
 
   return res;
 
 }/*CGLIK_INCOMPLETE*/
 
-double nal_gnode(SEXP target, SEXP x, SEXP data, double k, bool debugging) {
+/* (penalized) node-average log-likelihood of a Gaussian node. */
+double nal_gnode(SEXP target, sparse_amat sam, tabular dt, double k,
+    bool debugging) {
 
-double loglik = 0;
-char *t = (char *)CHAR(STRING_ELT(target, 0));
-SEXP nodes, node_t, parents, data_t;
+double loglik = 0, **dd = NULL;
+const char *t = CHAR(STRING_ELT(target, 0));
+int i = 0, npar = 0, node = 0, it = 0;
 
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  /* extract the node's column from the data frame. */
-  data_t = c_dataframe_column(data, target, TRUE, FALSE);
+  /* get the parents of the node from the sparse adjacency matrix. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
+
+  /* locate the node's (continuous) column in the tabular data. */
+  node = dt.map[tabular_column(dt, t)];
 
   /* compute the log-likelihood. */
-  if (length(parents) == 0)
-    loglik = glik_incomplete(data_t, k);
-  else
-    loglik = cglik_incomplete(data_t, data, parents, k);
+  if (npar == 0) {
+
+    loglik = glik_incomplete(dt.ccol[node], dt.m.nobs, k);
+
+  }/*THEN*/
+  else {
+
+    /* gather the parents' columns. */
+    dd = Calloc1D(npar, sizeof(double *));
+    for (i = 0; i < npar; i++) {
+
+      int pc =
+        dt.map[tabular_column(dt, sam.labels[sam.colidx[sam.rowptr[it] + i]])];
+      dd[i] = dt.ccol[pc];
+
+    }/*FOR*/
+
+    loglik = cglik_incomplete(dt.ccol[node], dt.m.nobs, dd, npar, k);
+
+    Free1D(dd);
+
+  }/*ELSE*/
 
   if (debugging)
     Rprintf("  > log-likelihood is %lf.\n", loglik);

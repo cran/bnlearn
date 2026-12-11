@@ -11,11 +11,11 @@ check.test = function(test, data) {
     # check the test label.
     check.label(test, choices = available.tests, labels = test.labels,
       argname = "conditional independence test", see = "bnlearn-package")
-    # check if it's the right test for the data (discrete, continuous).
+    # check if it's the right test for the data (discrete, continuous, mixed).
     if ((data.type != "ordered") &&
         (test %in% available.ordinal.tests))
       stop("test '", test, "' may only be used with ordinal data.")
-    if ((data.type %!in% discrete.data.types) &&
+    if ((data.type %notin% discrete.data.types) &&
         (test %in% available.discrete.tests))
       stop("test '", test, "' may only be used with discrete data.")
     if ((data.type != "continuous") &&
@@ -44,9 +44,8 @@ check.test = function(test, data) {
 }#CHECK.TEST
 
 # check the target nominal type I error rate.
-check.alpha = function(alpha, network = NULL) {
+check.alpha = function(alpha, network) {
 
-  # check the target nominal type I error rate
   if (!missing(alpha) && !is.null(alpha)) {
 
     # validate alpha.
@@ -58,7 +57,7 @@ check.alpha = function(alpha, network = NULL) {
 
     # check if there is an alpha value stored in the bn object;
     # otherwise use the usual 0.05 value.
-    if (!is.null(network$learning$args$alpha))
+    if (!missing(network) && !is.null(network$learning$args$alpha))
       alpha = network$learning$args$alpha
     else
       alpha = 0.05
@@ -92,7 +91,7 @@ check.test.args = function(test, network = NULL, data, extra.args) {
 
 }#CHECK.TEST.ARGS
 
-# check the number of permutation/boostrap samples.
+# check the number of permutation/bootstrap samples.
 check.B = function(B, network, criterion) {
 
   if (criterion %in% resampling.tests) {
@@ -129,6 +128,94 @@ check.B = function(B, network, criterion) {
   return(B)
 
 }#CHECK.B
+
+# format the formula associated with a conditional independence test.
+ci.test.formula = function(x, y, z) {
+
+  if (length(z) > 0)
+    return(paste0(x, " ~ ", y, " | ", paste(z, collapse = " + ")))
+  else
+    return(paste0(x, " ~ ", y))
+
+}#CI.TEST.FORMULA
+
+# sanitize a conditional independence test specified as columns of a data frame;
+check.ci.test.character = function(x, y, z, data) {
+
+  if (missing(y))
+    stop("one or both of the variables to test are missing.")
+  if (missing(z) || is.null(z))
+    z = character(0)
+  # the data must be a data frame to select the test variables from it.
+  if (missing(data))
+    stop("the data are missing.")
+  if (!is.data.frame(data))
+    stop("the data must be in a data frame.")
+  # the variables must be distinct columns of the data.
+  check.nodes(c(x, y, z), graph = names(data))
+
+  # keep only the variables involved in the test and validate them; latent
+  # (fully-unobserved) variables are allowed.
+  data = check.data(data[, c(x, y, z), drop = FALSE], allow.missing = TRUE)
+
+  return(list(data = data, formula = ci.test.formula(x, y, z)))
+
+}#CHECK.CI.TEST.CHARACTER
+
+# sanitize a conditional independence test specified as raw data vectors.
+check.ci.test.vector = function(x, y, z, xlab, ylab, zlab) {
+
+  if (missing(y))
+    stop("one or both of the variables to test are missing.")
+  # check the variables involved in the test.
+  if (!is.vector(x))
+    stop("'x' must be a vector.")
+  if (!is.vector(y))
+    stop("'y' must be a vector.")
+  if (length(y) != length(x))
+    stop("'x' and 'y' must have the same length.")
+
+  if (!missing(z) && !is.null(z)) {
+
+    if (is.matrix(z) || is.data.frame(z)) {
+
+      if (nrow(z) != length(x))
+        stop("'x', 'y', and 'z' must have the same length.")
+
+    }#THEN
+    else if (is.vector(z)) {
+
+      if (length(z) != length(x))
+        stop("'x', 'y', and 'z' must have the same length.")
+
+    }#THEN
+    else
+      stop("'z' must be a numeric vector, matrix or data frame.")
+
+    # build the data frame.
+    data = data.frame(x = x, y = y, z = z)
+    conditioning = (length(z) > 0)
+
+  }#THEN
+  else {
+
+    # build the data frame.
+    data = data.frame(x = x, y = y)
+    conditioning = FALSE
+
+  }#ELSE
+
+  # check the data are there; latent (fully-unobserved) variables are allowed.
+  data = check.data(data, allow.missing = TRUE)
+
+  # the conditioning part of the description is the label of the z argument.
+  zlabel = character(0)
+  if (conditioning)
+    zlabel = zlab
+
+  return(list(data = data, formula = ci.test.formula(xlab, ylab, zlabel)))
+
+}#CHECK.CI.TEST.VECTOR
 
 # check the R function implementing a custom score.
 check.custom.test.function = function(fun, network) {

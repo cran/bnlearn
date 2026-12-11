@@ -1,7 +1,5 @@
 #include "../include/rcore.h"
-#include "../core/covariance.matrix.h"
 #include "../include/globals.h"
-#include "../math/linear.algebra.h"
 
 /* check that a matrix is symmetric and satisfies Cauchy-Schwarz. */
 SEXP check_covariance(SEXP covmat) {
@@ -17,9 +15,10 @@ double *cov = REAL(covmat);
         error("'covmat' (%d, %d) is not symmetric.", i + 1, j + 1);
 
       /* secondly, check Cauchy-Schwarz. */
-      if (cov[CMC(i, j, n)] > sqrt(cov[CMC(i, i, n)] * cov[CMC(j, j, n)]))
-        error("'covmat' (%d, %d) does not satisfy the Cauchy-Schwarz "
-          "inequality.", i + 1, j + 1);
+      if (fabs(cov[CMC(i, j, n)]) >
+            sqrt(cov[CMC(i, i, n)] * cov[CMC(j, j, n)]))
+        error("'covmat' (%d, %d) does not satisfy the Cauchy-Schwarz inequality.",
+          i + 1, j + 1);
 
     }/*FOR*/
 

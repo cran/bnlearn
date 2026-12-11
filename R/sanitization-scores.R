@@ -4,13 +4,13 @@ check.score = function(score, data, allowed = available.scores) {
 
   metadata = attr(data, "metadata")
 
-  if (!is.null(score)) {
+  if (!missing(score) && !is.null(score)) {
 
     # check the score label.
     check.label(score, choices = allowed, labels = score.labels,
       argname = "score", see = "bnlearn-package")
     # check whether the score applies to the data.
-    if ((metadata$type %!in% discrete.data.types) &&
+    if ((metadata$type %notin% discrete.data.types) &&
          (score %in% available.discrete.scores))
       stop("score '", score, "' may only be used with discrete data.")
     if ((metadata$type != "continuous") &&
@@ -21,7 +21,7 @@ check.score = function(score, data, allowed = available.scores) {
       stop("score '", score, "' may only be used with a mixture of continuous and discrete data.")
     # if the data are incomplete, check whether the score can be used at all.
     if (any(!metadata$complete.nodes) &&
-         (score %!in% scores.for.incomplete.data))
+         (score %notin% scores.for.incomplete.data))
       stop("score '", score, "' cannot be used with incomplete data.")
 
     # count data should contain only round numbers, and it must be non-negative.
@@ -198,7 +198,7 @@ check.iss = function(iss, network) {
   else {
 
     # check whether there is an imaginary sample size stored in the bn object;
-    # otherwise use a the de facto standard value of 1.
+    # otherwise use the de facto standard value of 1.
     if (!is.null(network$learning$args$iss))
       iss = network$learning$args$iss
     else
@@ -257,7 +257,7 @@ check.iss.mu = function(iss.mu, network) {
   else {
 
     # check whether there is an imaginary sample size stored in the bn object;
-    # otherwise use a the de facto standard value of 1.
+    # otherwise use the de facto standard value of 1.
     if (!is.null(network$learning$args$iss.mu))
       iss.mu = network$learning$args$iss.mu
     else
@@ -299,7 +299,7 @@ check.experimental = function(exp, network, data) {
 
     if (!is.list(exp))
       stop("experimental data must be specified via a list of indexes.")
-    if (any(names(exp) %!in% names(data)) || (length(names(exp)) == 0))
+    if (any(names(exp) %notin% names(data)) || (length(names(exp)) == 0))
       stop("unknown variables specified in the experimental data list.")
     for (var in names(exp)) {
 
@@ -310,14 +310,13 @@ check.experimental = function(exp, network, data) {
       if (any(exp[[var]] > length(data[, var])))
         stop("out of bounds indexes for experimental data.")
 
-      # just kill empty elements.
-      if (length(exp[[var]]) == 0)
-        exp[[var]] = NULL
-      # also, convert everything to integers to make things simpler at the
-      # C level.
-      exp[[var]] = as.integer(exp[[var]])
+      # convert to integers and sort to make things simpler at the C level.
+      exp[[var]] = sort(as.integer(exp[[var]]))
 
     }#FOR
+
+    # kill the empty elements (no experimental data for those nodes).
+    exp = exp[lengths(exp) > 0]
 
   }#THEN
   else {
@@ -365,7 +364,7 @@ check.penalty = function(k, network, data, score) {
       else if (grepl("^[e]*bic", score))
         k = log(nrow(data)) / 2
       else if (grepl("^[p]*nal", score))
-        k = 1 / length(network$nodes) * nrow(data) ^ -0.25
+        k = nrow(data) ^ 0.75 / length(network$nodes)
 
     }#ELSE
 
@@ -414,7 +413,7 @@ check.graph.prior = function(prior, network) {
 
     # check whether prior is a string, and whether the label matches a known prior.
     check.label(prior, choices = prior.distributions, labels = prior.labels,
-      argname = "prior distribution", see = score)
+      argname = "prior distribution", see = "score")
 
   }#ELSE
 
@@ -434,9 +433,9 @@ check.graph.hyperparameters = function(beta, prior, network, data,
 
   if (is.null(beta)) {
 
-    # check whether there is a graph prior stored in the bn object, use the
-    # uniform one otherwise.
-    if (!is.null(network$learning$args$prior))
+    # use the hyperparameters stored in the bn object only if they belong to
+    # the same prior, and the default ones otherwise.
+    if (identical(network$learning$args$prior, prior))
       beta = network$learning$args$beta
     else
       beta = default.beta[[prior]]

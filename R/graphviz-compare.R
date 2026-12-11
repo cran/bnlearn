@@ -223,8 +223,10 @@ graphviz.compare.backend = function(netlist, nodes, groups, layout, shape,
     graph::edgeRenderInfo(gr.temp) = edges.temp
 
     # add the title and subtitle, to label the panels.
-    graph::graphRenderInfo(gr.temp)$main = main[i]
-    graph::graphRenderInfo(gr.temp)$sub = sub[i]
+    if (!missing(main))
+      graph::graphRenderInfo(gr.temp)$main = main[i]
+    if (!missing(sub))
+      graph::graphRenderInfo(gr.temp)$sub = sub[i]
 
     # save the formatted network to return it later.
     graphlist[[i]] = gr.temp

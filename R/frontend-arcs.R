@@ -12,7 +12,7 @@ arcs = function(x) {
 
 }#ARCS
 
-# rebuild the network structure using a new set fo arcs.
+# rebuild the network structure using a new set of arcs.
 "arcs<-" = function(x, check.cycles = TRUE, check.illegal = TRUE, debug = FALSE,
     value) {
 
@@ -50,6 +50,8 @@ arcs = function(x) {
 
   # update the arcs of the network.
   x$arcs = value
+  # drop the arcs in the whitelist and the blacklist that are contradicted.
+  x$learning = drop.contradicted.arcs(x$learning, x$arcs)
   # update the network structure.
   x$nodes = cache.structure(names(x$nodes), arcs = x$arcs, debug = debug)
 
@@ -141,18 +143,17 @@ reversible.arcs = function(x) {
   check.bn.or.fit(x)
 
   if (is(x, "bn.fit"))
-    cp = cpdag(bn.net(x))
-  else
-    cp = cpdag(x)
+    x = bn.net(x)
 
-  return(x$arcs[which.listed(x$arcs, undirected.arcs(cp)), ])
+  cp = cpdag(x)
+
+  return(x$arcs[which.listed(x$arcs, undirected.arcs(cp)), , drop = FALSE])
 
 }#REVERSIBLE.ARCS
 
 # return the number of arcs in the graph.
 narcs = function(x) {
 
-  # check x's class.
   check.bn.or.fit(x)
 
   narcs.backend(x)

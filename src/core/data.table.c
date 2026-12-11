@@ -1,36 +1,20 @@
 #include "../include/rcore.h"
 #include "../minimal/common.h"
+#include "../minimal/data.frame.h"
 #include "allocations.h"
 #include "data.table.h"
 #include "moments.h"
 
 /* -------------------- metadata ----------------------------------------- */
 
-void meta_init_flags(meta *m, int offset, SEXP complete, SEXP fixed) {
-
-  if (complete != R_NilValue) {
-
-    int *cc = LOGICAL(complete);
-
-    for (int i = 0; i < (*m).ncols; i++)
-      (*m).flag[i + offset].complete = cc[i];
-
-  }/*THEN*/
-
-  if (fixed != R_NilValue) {
-
-    int *ff = INTEGER(fixed);
-
-    for (int i = 0; i < length(fixed); i++)
-      (*m).flag[i + offset].fixed = (ff[i] > 0);
-
-  }/*THEN*/
-
-}/*META_INIT_FLAGS*/
-
+/* copy the column names of a data frame, starting from column 'offset'. */
 void meta_copy_names(meta *m, int offset, SEXP df) {
 
 SEXP names = getAttrib(df, R_NamesSymbol);
+
+  /* nothing to copy for an unnamed object. */
+  if (names == R_NilValue)
+    return;
 
   if (!(*m).names)
     (*m).names = Calloc1D((*m).ncols, sizeof(char *));
@@ -40,7 +24,8 @@ SEXP names = getAttrib(df, R_NamesSymbol);
 
 }/*META_COPY_NAMES*/
 
-void meta_drop_flagged(meta *src, meta *dest) {
+/* remove the metadata of the flagged columns. */
+static void meta_drop_flagged(meta *src, meta *dest) {
 
 int i = 0, j = 0;
 
@@ -54,8 +39,7 @@ int i = 0, j = 0;
 
     if ((*src).names)
       (*dest).names[j] = (*src).names[i];
-    if ((*src).flag)
-      (*dest).flag[j] = (*src).flag[i];
+    (*dest).flag[j] = (*src).flag[i];
 
     /* the source and the destination are different structs, the columns belong
      * with the former and not with the latter. */
@@ -71,7 +55,8 @@ int i = 0, j = 0;
 
 }/*META_DROP_FLAGGED*/
 
-void meta_subset_columns(meta *src, meta *dest, int *ids, int nids) {
+/* copy the metadata of a subset of columns. */
+static void meta_subset_columns(meta *src, meta *dest, int *ids, int nids) {
 
 int i = 0;
 
@@ -82,8 +67,7 @@ int i = 0;
 
     if ((*src).names)
       (*dest).names[i] = (*src).names[ids[i]];
-    if ((*src).flag)
-      (*dest).flag[i] = (*src).flag[ids[i]];
+    (*dest).flag[i] = (*src).flag[ids[i]];
 
     /* the source and the destination are different structs, the columns belong
      * with the former and not with the latter. */
@@ -97,13 +81,14 @@ int i = 0;
 
 }/*META_SUBSET_COLUMNS*/
 
+/* copy the metadata, but not the column names. */
 void meta_copy(meta *src, meta *dest) {
 
 int i = 0;
 bool own = FALSE;
 
-  /* copy all the flags that describe the contents and the types of the columns,
-   * but preserve ownership of the memory in the destination struct. */
+  /* copy the flags describing the contents and the types of the columns, but
+   * preserve the ownership of the memory in the destination struct. */
   for (i = 0; i < (*src).ncols; i++) {
 
     own = (*dest).flag[i].own;
@@ -117,19 +102,22 @@ bool own = FALSE;
 
 }/*META_COPY*/
 
-void print_meta(meta *m, int i) {
+/* print the name and the flags of a column. */
+static void print_meta(meta *m, int i) {
 
   Rprintf("%10s", (*m).names ? (*m).names[i] : "");
-  Rprintf(" [%s%s%s%s%s%s]",
+  Rprintf(" [%s%s%s%s%s%s%s]",
     ((*m).flag[i].own ? "O" : "P"),
     ((*m).flag[i].discrete ? "D" : " "),
     ((*m).flag[i].continuous ? "C" : " "),
     ((*m).flag[i].complete ? "C" : " "),
     ((*m).flag[i].fixed ? "F" : " "),
-    ((*m).flag[i].drop ? "D" : " "));
+    ((*m).flag[i].drop ? "D" : " "),
+    ((*m).flag[i].latent ? "L" : " "));
 
 }/*PRINT_META*/
 
+/* free the metadata. */
 void FreeMETA(meta *m) {
 
   Free1D((*m).flag);
@@ -140,38 +128,34 @@ void FreeMETA(meta *m) {
 /* -------------------- tabular data structure --------------------------- */
 
 /* create a unified data table from an R data frame. */
-tabular tabular_from_SEXP(SEXP df, int doffset, int coffset) {
+tabular tabular_from_SEXP(SEXP df, int doffset, int coffset, SEXP fixed) {
 
 int i = 0, j = 0, k = 0, nc = 0, nd = 0, nrows = 0, ncols = length(df);
-SEXP *vec = NULL;
+SEXP col = R_NilValue;
 tabular dt = { 0 };
-
-  vec = Calloc1D(ncols, sizeof(SEXP));
 
   /* count how many columns of each type are present in the data frame. */
   for (i = 0; i < ncols; i++) {
 
-    vec[i] = VECTOR_ELT(df, i);
+    switch(TYPEOF(VECTOR_ELT(df, i))) {
 
-    if (TYPEOF(vec[i]) == REALSXP)
-      nc++;
-    else
-      nd++;
+      case REALSXP:
+        nc++;
+        break;
+
+      case INTSXP:
+        nd++;
+        break;
+
+      default:
+        error("this SEXP type is not handled in tabular_from_SEXP().");
+
+    }/*SWITCH*/
 
   }/*FOR*/
 
   /* initialize, taking care of the corner case of zero-columns data frames. */
-  if (ncols > 0)
-    nrows = length(VECTOR_ELT(df, 0));
-  else {
-
-    SEXP dim = getAttrib(df, R_RowNamesSymbol);
-    if (isInteger(dim) && length(dim) == 2 && INTEGER(dim)[0] == NA_INTEGER)
-      nrows = abs(INTEGER(dim)[1]);
-    else
-      nrows = length(dim);
-
-  }/*ELSE*/
+  nrows = dataframe_nrows(df);
 
   dt = empty_tabular(nrows, nd + doffset, nc + coffset);
 
@@ -192,33 +176,64 @@ tabular dt = { 0 };
 
   for (i = 0, j = coffset, k = doffset; i < ncols; i++) {
 
-    switch(TYPEOF(vec[i])) {
+    col = VECTOR_ELT(df, i);
 
-      case REALSXP:
-        dt.ccol[j] = REAL(vec[i]);
-        dt.map[i + coffset + doffset] = j;
-        dt.m.flag[i + coffset + doffset].continuous = TRUE;
-        j++;
-        break;
+    if (TYPEOF(col) == REALSXP) {
 
-      case INTSXP:
-        dt.dcol[k] = INTEGER(vec[i]);
-        /* save the numbers of levels as well for factors, to iterate over
-         * contingency tables, compute configurations and degrees of freedom. */
-        dt.nlvl[k] = NLEVELS(vec[i]);
-        dt.map[i + coffset + doffset] = k;
-        dt.m.flag[i + coffset + doffset].discrete = TRUE;
-        k++;
-        break;
+      dt.ccol[j] = REAL(col);
+      dt.map[i + coffset + doffset] = j;
+      dt.m.flag[i + coffset + doffset].continuous = TRUE;
+      j++;
 
-      default:
-        error("this SEXP type is not handled in tabular_from_SEXP().");
+    }/*THEN*/
+    else {
 
-    }/*SWITCH*/
+      dt.dcol[k] = INTEGER(col);
+      /* save the numbers of levels as well for factors, to iterate over
+       * contingency tables, compute configurations and degrees of freedom. */
+      dt.nlvl[k] = NLEVELS(col);
+      dt.map[i + coffset + doffset] = k;
+      dt.m.flag[i + coffset + doffset].discrete = TRUE;
+      k++;
+
+    }/*ELSE*/
 
   }/*FOR*/
 
-  Free1D(vec);
+  /* read the column names, the completeness and fixed flags. */
+  int off = coffset + doffset;
+  SEXP complete = dataframe_complete_nodes(df);
+
+  meta_copy_names(&(dt.m), off, df);
+
+  if (complete != R_NilValue) {
+
+    int *cc = LOGICAL(complete);
+
+    for (i = 0; i < length(complete); i++)
+      dt.m.flag[i + off].complete = cc[i];
+
+  }/*THEN*/
+
+  SEXP latent = dataframe_latent_nodes(df);
+
+  if (latent != R_NilValue) {
+
+    int *ll = LOGICAL(latent);
+
+    for (i = 0; i < length(latent); i++)
+      dt.m.flag[i + off].latent = ll[i];
+
+  }/*THEN*/
+
+  if (fixed != R_NilValue) {
+
+    int *ff = INTEGER(fixed);
+
+    for (i = 0; i < length(fixed); i++)
+      dt.m.flag[i + off].fixed = (ff[i] > 0);
+
+  }/*THEN*/
 
   return dt;
 
@@ -258,12 +273,14 @@ tabular dt = empty_tabular(nobs, dcols, ccols);
   for (j = 0; j < ccols; j++)
     dt.ccol[j] = Calloc1D(nobs, sizeof(double));
 
-  /* the columns belong with the struct, flag them so that they are freed. */
+  /* record the allocations, which are freed even after subsetting, and flag
+   * the columns as owned. */
+  dt.dcap = dcols;
+  dt.ccap = ccols;
   for (j = 0; j < dcols + ccols; j++)
     dt.m.flag[j].own = TRUE;
 
-  /* map the columns to the pointers, sequentially, starting from the discrete
-   * variables. */
+  /* map the columns to the pointers. */
   for (j = 0; j < dcols; j++)
     dt.map[j] = j;
   for (j = 0; j < ccols; j++)
@@ -295,12 +312,45 @@ void tabular_cache_means(tabular *dt, int offset) {
 
 }/*TABULAR_CACHE_MEANS*/
 
+/* is the tabular free of missing values in all its columns? */
+bool tabular_is_complete(tabular dt) {
+
+  for (int j = 0; j < dt.m.ncols; j++)
+    if (!dt.m.flag[j].complete)
+      return FALSE;
+
+  return TRUE;
+
+}/*TABULAR_IS_COMPLETE*/
+
+/* find the position (in the original column order) of a named column. */
+int tabular_column(tabular dt, const char *name) {
+
+  for (int i = 0; i < dt.m.ncols; i++)
+    if (strcmp(dt.m.names[i], name) == 0)
+      return i;
+
+  return -1;
+
+}/*TABULAR_COLUMN*/
+
+/* is any column of the data table a latent (fully-unobserved) variable? */
+bool tabular_has_latent(tabular dt) {
+
+  for (int j = 0; j < dt.m.ncols; j++)
+    if (dt.m.flag[j].latent)
+      return TRUE;
+
+  return FALSE;
+
+}/*TABULAR_HAS_LATENT*/
+
 /* print tabular objects in C code. */
 void print_tabular(tabular dt) {
 
 int i = 0;
 
-  Rprintf("tabular: %dx%d (%d discrete, %d continuous) \n",
+  Rprintf("tabular: %dx%d (%d discrete, %d continuous)\n",
     dt.m.nobs, dt.m.ncols, dt.ndcols, dt.nccols);
 
   for (i = 0; i < dt.m.ncols; i++) {
@@ -311,9 +361,9 @@ int i = 0;
       Rprintf(" levels: %d", dt.nlvl[dt.map[i]]);
     else if (dt.m.flag[i].continuous) {
 
-      Rprintf("@%p", (void *)dt.ccol[dt.map[i]]);
+      Rprintf(" @%p", (void *)dt.ccol[dt.map[i]]);
       if (dt.mean)
-        Rprintf(" mean: %lf", dt.mean[dt.map[i]]);
+        Rprintf(" mean: %f", dt.mean[dt.map[i]]);
 
     }/*THEN*/
 
@@ -402,20 +452,37 @@ int i = 0, j = 0, k = 0;
 }/*TABULAR_SUBSET_COLUMNS*/
 
 /* flag incomplete cases looking at a subset of columns. */
-void tabular_incomplete_cases_range(tabular *dt, bool *indicator, int dcol_start,
-    int dcol_end, int ccol_start, int ccol_end) {
+void tabular_incomplete_cases_range(tabular *dt, bool *indicator,
+    int dcol_start, int dcol_end, int ccol_start, int ccol_end) {
 
-int i = 0, j = 0;
+int i = 0, j = 0, p = 0;
 
-  for (j = dcol_start; j <= dcol_end; j++)
-    for (i = 0; i < (*dt).m.nobs; i++)
-      if ((*dt).dcol[j][i] == NA_INTEGER)
-        indicator[i] = TRUE;
+  /* iterate over the completeness flags while looking at the columns. */
+  for (j = 0; j < (*dt).m.ncols; j++) {
 
-  for (j = ccol_start; j <= ccol_end; j++)
-    for (i = 0; i < (*dt).m.nobs; i++)
-      if (ISNAN((*dt).ccol[j][i]))
-        indicator[i] = TRUE;
+    if ((*dt).m.flag[j].complete)
+      continue;
+
+    p = (*dt).map[j];
+
+    if ((*dt).m.flag[j].discrete) {
+
+      if ((p >= dcol_start) && (p <= dcol_end))
+        for (i = 0; i < (*dt).m.nobs; i++)
+          if ((*dt).dcol[p][i] == NA_INTEGER)
+            indicator[i] = TRUE;
+
+    }/*THEN*/
+    else if ((*dt).m.flag[j].continuous) {
+
+      if ((p >= ccol_start) && (p <= ccol_end))
+        for (i = 0; i < (*dt).m.nobs; i++)
+          if (ISNAN((*dt).ccol[p][i]))
+            indicator[i] = TRUE;
+
+    }/*THEN*/
+
+  }/*FOR*/
 
 }/*TABULAR_INCOMPLETE_CASES_RANGE*/
 
@@ -432,31 +499,25 @@ void tabular_incomplete_cases(tabular *dt, bool *indicator, int doffset,
 void tabular_subsample_by_logical(tabular *dt, tabular *copy, bool *indicators,
     int doffset, int coffset) {
 
-int j = 0, k = 0, l = 0;
+int j = 0, k = 0, l = 0, nkept = 0;
 
-  if ((*dt).m.ncols == 0) {
+  /* count the observations that are kept. */
+  for (l = 0; l < (*dt).m.nobs; l++)
+    if (!indicators[l])
+      nkept++;
 
+  for (j = coffset; j < (*dt).nccols; j++)
     for (l = 0, k = 0; l < (*dt).m.nobs; l++)
       if (!indicators[l])
-        k++;
+        (*copy).ccol[j][k++] = (*dt).ccol[j][l];
 
-  }/*THEN*/
-  else {
-
-    for (j = coffset; j < (*dt).nccols; j++)
-      for (l = 0, k = 0; l < (*dt).m.nobs; l++)
-        if (!indicators[l])
-          (*copy).ccol[j][k++] = (*dt).ccol[j][l];
-
-    for (j = doffset; j < (*dt).ndcols; j++)
-      for (l = 0, k = 0; l < (*dt).m.nobs; l++)
-        if (!indicators[l])
-          (*copy).dcol[j][k++] = (*dt).dcol[j][l];
-
-  }/*ELSE*/
+  for (j = doffset; j < (*dt).ndcols; j++)
+    for (l = 0, k = 0; l < (*dt).m.nobs; l++)
+      if (!indicators[l])
+        (*copy).dcol[j][k++] = (*dt).dcol[j][l];
 
   meta_copy(&((*dt).m), &((*copy).m));
-  (*copy).m.nobs = k;
+  (*copy).m.nobs = nkept;
   (*copy).ndcols = (*dt).ndcols;
   (*copy).nccols = (*dt).nccols;
 
@@ -481,18 +542,11 @@ void FreeTAB(tabular dt) {
 
 int j = 0;
 
-  /* free the columns that belong with the struct, and leave the rest alone. */
-  for (j = 0; j < dt.m.ncols; j++) {
-
-    if (!dt.m.flag[j].own)
-      continue;
-
-    if (dt.m.flag[j].discrete)
-      Free1D(dt.dcol[dt.map[j]]);
-    else if (dt.m.flag[j].continuous)
-      Free1D(dt.ccol[dt.map[j]]);
-
-  }/*FOR*/
+  /* free the column buffers owned by this object. */
+  for (j = 0; j < dt.dcap; j++)
+    Free1D(dt.dcol[j]);
+  for (j = 0; j < dt.ccap; j++)
+    Free1D(dt.ccol[j]);
 
   /* free the column pointers, unconditionally. */
   Free1D(dt.ccol);

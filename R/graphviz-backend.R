@@ -1,21 +1,18 @@
 
 # unified backend for the graphviz calls.
-graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
-    arc.weights = NULL, layout = "dot", shape = "rectangle", fontsize = 12,
-    main = NULL, sub = NULL, render = TRUE) {
-
-  highlight.params = c("nodes", "arcs", "col", "fill", "lwd", "lty", "textCol")
-  highlighting = FALSE
+graphviz.backend = function(nodes, arcs, highlight, groups, arc.weights,
+    layout = "dot", shape = "rectangle", fontsize = 12, main, sub,
+    render = TRUE) {
 
   # sanitize the layout (to be passed to layoutGraph).
   check.label(layout, choices = graphviz.layouts, argname = "graph layout")
-  # sanitize nodes' shape.
+  # sanitize node shapes.
   if (!is.string(shape))
     stop("node shape must be a character string.")
-  if (shape %!in% graphviz.node.shapes)
-    stop("valid node schapes are:", paste0(" '", graphviz.node.shapes, "'"), ".")
+  if (shape %notin% graphviz.node.shapes)
+    stop("valid node shapes are: ", sQuote(graphviz.node.shapes), ".")
   # sanitize arc weights.
-  if (!is.null(arc.weights)) {
+  if (!missing(arc.weights)) {
 
     if (!is.numeric(arc.weights))
       stop("arc weights must be numeric values.")
@@ -23,77 +20,35 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
       stop("mismatch between the number of weights and the number of arcs.")
 
   }#THEN
-  # sanitize the font size of the node labels (to be saved in *RenderInfo()).
+  # sanitize the font size of the node labels).
   if (!is.positive(fontsize))
     stop("fontsize must be a positive number.")
+  # sanitize the title and the subtitle.
+  if (!missing(main) && !is.null(main) && !is.string(main))
+    stop("'main' must be a character string.")
+  if (!missing(sub) && !is.null(sub) && !is.string(sub))
+    stop("'sub' must be a character string.")
 
-  # sanitize the highlighting argument list (to be saved in *RenderInfo()).
-  if (!is.null(highlight) || length(highlight) > 0) {
+  # sanitize the nodes/arcs to highlight and their graphical parameters.
+  highlight = check.highlight(highlight, nodes = nodes)
+  highlighting = !is.null(highlight)
 
-    highlighting = TRUE
+  # arcs that are not in the graph cannot be highlighted.
+  if (highlighting && ("arcs" %in% names(highlight))) {
 
-    if (!is.list(highlight) || any(names(highlight) %!in% highlight.params))
-      stop("highlight must be a list with a subset of the following",
-           " elements:", paste0(" '", highlight.params, "'"), ".")
+    missing.arcs = !which.listed(highlight$arcs, arcs)
 
-    if ("nodes" %in% names(highlight))
-      check.nodes(highlight$nodes, graph = nodes)
+    if (any(missing.arcs)) {
 
-    if ("arcs" %in% names(highlight)) {
+      warning("arcs to highlight not present in the graph: ",
+        arcs.to.string(highlight$arcs[missing.arcs, , drop = FALSE]), ".")
 
-      highlight$arcs = check.arcs(highlight$arcs, nodes = nodes)
+      highlight$arcs = highlight$arcs[!missing.arcs, , drop = FALSE]
 
-      # disregard empty arc sets.
       if (nrow(highlight$arcs) == 0)
         highlight$arcs = NULL
 
     }#THEN
-
-    if ("col" %in% names(highlight))
-      check.colour(highlight$col)
-    else
-      highlight$col = "red"
-
-    if ("fill" %in% names(highlight)) {
-
-      if ("nodes" %!in% names(highlight))
-        warning("no node to apply the 'fill' color to, ignoring.")
-
-      check.colour(highlight$fill)
-
-    }#THEN
-    else
-      highlight$fill = "transparent"
-
-    if ("lwd" %in% names(highlight)) {
-
-      if ("arcs" %!in% names(highlight))
-        warning("no arc to apply the 'lwd' setting to, ignoring.")
-
-      if (!is.positive(highlight$lwd))
-        stop("the line width must be a positive number.")
-
-    }#THEN
-
-    if ("lty" %in% names(highlight)) {
-
-      if ("arcs" %!in% names(highlight))
-        warning("no arc to apply the 'lty' setting to, ignoring.")
-
-      highlight$lty = check.lty(highlight$lty)
-
-    }#THEN
-
-    if ("textCol" %in% names(highlight)) {
-
-      if ("nodes" %!in% names(highlight))
-        warning("no node to apply the 'textColor' color to, ignoring.")
-
-      check.colour(highlight$textCol)
-
-    }#THEN
-    else
-      highlight$textCol = "black"
 
   }#THEN
 
@@ -102,8 +57,10 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
                 edgemode = 'directed')
 
   # set the title and the subtitle.
-  graph::graphRenderInfo(graph.obj)[["main"]] = main
-  graph::graphRenderInfo(graph.obj)[["sub"]] = sub
+  if (!missing(main))
+    graph::graphRenderInfo(graph.obj)[["main"]] = main
+  if (!missing(sub))
+    graph::graphRenderInfo(graph.obj)[["sub"]] = sub
 
   # set graph layout and global parameters.
   if (shape %in% c("ellipse", "rectangle")) {
@@ -121,6 +78,11 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
     attrs = node.attrs = list()
 
   }#THEN
+  else {
+
+    stop("unknown node shape '", shape, "'.")
+
+  }#ELSE
 
   # create subgraphs from the node groups.
   if (!missing(groups) && !is.null(groups)) {
@@ -142,7 +104,7 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
   graph.plot = Rgraphviz::layoutGraph(graph.obj, subGList = subGList,
                  attrs = attrs, nodeAttrs = node.attrs, layoutType = layout)
 
-  # chang the font size of the node labels.
+  # change the font size of the node labels.
   graph::nodeRenderInfo(graph.plot)[["fontsize"]] = fontsize
 
   # default arcs to solid lines of width 1; otherwise, when we set it for some
@@ -157,7 +119,7 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
   graph::edgeRenderInfo(graph.plot)[["arrowtail"]][u] = "none"
 
   # change arc line width according to arc weights.
-  if (!is.null(arc.weights) && (length(arc.weights) > 0)) {
+  if (!missing(arc.weights) && (length(arc.weights) > 0)) {
 
     to.weight = apply(arcs, 1, paste, collapse = "~")
 
@@ -204,19 +166,89 @@ graphviz.backend = function(nodes, arcs, highlight = NULL, groups,
 
   if (render) {
 
-    # do the actual plotting.
-    if (nrow(arcs) > 0) {
+    draw.edges = NULL
 
-      Rgraphviz::renderGraph(graph.plot)
-
-    }#THEN
-    else {
+    if (nrow(arcs) == 0) {
 
       # use a NOP function to render arcs, the default renderEdges() raises an
       # error if the graph is empty.
-      Rgraphviz::renderGraph(graph.plot, drawEdges = function(x) {})
+      draw.edges = function(x) { }
 
-    }#ELSE
+    }#THEN
+    else if (highlighting && ("arcs" %in% names(highlight))) {
+
+      # draw the highlighted arcs last, so that they are on top of the others.
+      draw.edges = function(x) {
+
+        all.arcs = graph::edgeNames(x,
+                     recipEdges = graph::graphRenderInfo(x)[["recipEdges"]])
+        splines = graph::edgeRenderInfo(x)[["splines"]]
+        col = graph::edgeRenderInfo(x)[["col"]]
+        lwd = graph::edgeRenderInfo(x)[["lwd"]]
+        lty = graph::edgeRenderInfo(x)[["lty"]]
+        arrowhead = graph::edgeRenderInfo(x)[["arrowhead"]]
+        arrowtail = graph::edgeRenderInfo(x)[["arrowtail"]]
+
+        # arrow length, scaled on the node sizes as in Rgraphviz.
+        lw = graph::nodeRenderInfo(x)[["lWidth"]]
+        rw = graph::nodeRenderInfo(x)[["rWidth"]]
+        height = graph::nodeRenderInfo(x)[["height"]]
+        min.dim = min(max(rw + lw), max(height))
+        arrow.length =
+          par("pin")[1] / diff(par("usr")[1:2]) * min.dim / (1.5 * pi)
+
+        # first the arcs that are not highlighted, then the highlighted ones
+        # (undirected arcs appear only once in the arc names).
+        on.top = intersect(to.highlight, all.arcs)
+
+        for (arc in c(setdiff(all.arcs, on.top), on.top)) {
+
+          # line types may be given as numbers stored in character strings.
+          arc.lty = lty[[arc]]
+          if (!is.na(suppressWarnings(as.numeric(arc.lty))))
+            arc.lty = as.numeric(arc.lty)
+
+          segments = splines[[arc]]
+
+          for (s in segments) {
+
+            xy = Rgraphviz::bezierPoints(s)
+            lines(xy[, 1], xy[, 2], col = col[[arc]], lwd = lwd[[arc]],
+              lty = arc.lty)
+
+          }#FOR
+
+          # any arrowhead other than "none" is drawn as an open arrow.
+          if (arrowhead[[arc]] != "none") {
+
+            xy = Rgraphviz::bezierPoints(segments[[length(segments)]])
+            xy = xy[nrow(xy) - 1:0, , drop = FALSE]
+            arrows(xy[1, 1], xy[1, 2], xy[2, 1], xy[2, 2],
+              length = arrow.length, col = col[[arc]], lwd = lwd[[arc]],
+              lty = arc.lty)
+
+          }#THEN
+
+          if (arrowtail[[arc]] != "none") {
+
+            xy = Rgraphviz::bezierPoints(segments[[1]])[1:2, , drop = FALSE]
+            arrows(xy[2, 1], xy[2, 2], xy[1, 1], xy[1, 2],
+              length = arrow.length, col = col[[arc]], lwd = lwd[[arc]],
+              lty = arc.lty)
+
+          }#THEN
+
+        }#FOR
+
+      }#DRAW.EDGES
+
+    }#THEN
+
+    # do the actual plotting.
+    if (!is.null(draw.edges))
+      Rgraphviz::renderGraph(graph.plot, drawEdges = draw.edges)
+    else
+      Rgraphviz::renderGraph(graph.plot)
 
   }#THEN
 

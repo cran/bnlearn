@@ -1,12 +1,13 @@
 #include "../../include/rcore.h"
-#include "../../math/linear.algebra.h"
 #include "../../minimal/common.h"
 #include "../../minimal/data.frame.h"
 #include "../../minimal/table.h"
 #include "../parameters.h"
 
-SEXP hierarchical_dirichlet_parameters(SEXP data, SEXP node, SEXP parents, SEXP
-    group, SEXP alpha0, SEXP iss, SEXP missing, SEXP debug) {
+/* conditional probability table of a discrete node, with hierarchical
+ * Dirichlet priors over the groups. */
+SEXP hierarchical_dirichlet_parameters(SEXP data, SEXP node,
+    SEXP parents, SEXP group, SEXP alpha0, SEXP iss, SEXP debug) {
 
 int ngroups = 0, cpt_nrows = 0, cpt_ncols = 0;
 double *cpt = 0;
@@ -22,13 +23,13 @@ SEXP nodes_in_order, relevant_data, counts, cptable;
     SET_STRING_ELT(nodes_in_order, i + 1, STRING_ELT(parents, i));
   SET_STRING_ELT(nodes_in_order, length(parents) + 1, STRING_ELT(group, 0));
 
-  PROTECT(relevant_data = c_dataframe_column(data, nodes_in_order, FALSE, TRUE));
+  PROTECT(relevant_data = c_dataframe_column(data, nodes_in_order, FALSE,
+            TRUE));
 
   /* compute the counts that are the sufficient statistic. */
-  PROTECT(counts = minimal_table(relevant_data, missing));
+  PROTECT(counts = minimal_table(relevant_data));
 
-  /* create a contingency table that is convenient to use: one row per
-   * configuration of the node and the parents, one column per group. */
+  /* contingency table: node and parent configurations by groups. */
   ngroups = NLEVELS(VECTOR_ELT(relevant_data, length(relevant_data) - 1));
   cc.el = INTEGER(counts);
   cc.nrows = length(counts) / ngroups;
@@ -44,8 +45,8 @@ SEXP nodes_in_order, relevant_data, counts, cptable;
   cpt_ncols = length(cptable) / cpt_nrows;
 
   /* ... estimate it... */
-  err = c_hierarchical_dirichlet_parameters(cc, NUM(alpha0), NUM(iss) / cc.ncols,
-          isTRUE(debug), cpt);
+  err = c_hierarchical_dirichlet_parameters(cc, NUM(alpha0),
+          NUM(iss) / cc.ncols, isTRUE(debug), cpt);
 
   /* ... and normalize the columns to sum up to 1. */
   for (int j = 0; j < cpt_ncols; j++) {
@@ -58,8 +59,7 @@ SEXP nodes_in_order, relevant_data, counts, cptable;
 
   }/*FOR*/
 
-  /* warnings at the end of the function, so that they do not cause leaks even
-   * if warnings are transformed into errors via options(). */
+  /* warn at the end, in case warnings are turned into errors. */
   if (err.outer_em_convergence_fail)
     warning("possible convergence failure in the EM outer loop for node %s.",
       CHAR(STRING_ELT(node, 0)));

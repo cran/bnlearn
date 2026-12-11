@@ -5,11 +5,11 @@
 #include "../core/sampling.h"
 #include "../fitted/fitted.h"
 #include "../math/hyperpoisson.h"
-#include "../math/linear.algebra.h"
+#include "../math/xnegbin.h"
 #include "../scores/scores.h"
 #include "predict.h"
 
-/* predict the value of a gaussian node from its (continuous) parents. */
+/* predict the value of a Gaussian node from its (continuous) parents. */
 void c_gaussian_predict(ldist ld, double **ccols, int ncont, int nobs,
     double *res, bool debugging) {
 
@@ -61,7 +61,7 @@ char **levels = ld.d.levels;
 int *iscratch = NULL, *maxima = NULL, *nmax = NULL;
 double *dscratch = NULL, *buf = NULL;
 
-  /* allocate the scratch space used by all_max(). */
+  /* allocate the workspace of all_max(). */
   iscratch = Calloc1D(nrow, sizeof(int));
   buf = Calloc1D(nrow, sizeof(double));
   dscratch = Calloc1D(nrow * nconfigs, sizeof(double));
@@ -85,9 +85,17 @@ double *dscratch = NULL, *buf = NULL;
 
   if (nconfigs == 1) {
 
-    /* node with no parents: a single multinomial distribution shared by all
-     * the observations. */
-    if (nmax[0] == 1) {
+    /* root node: a single distribution for all the observations. */
+    if (nmax[0] == 0) {
+
+      for (int i = 0; i < nobs; i++)
+        res[i] = NA_INTEGER;
+
+      if (debugging)
+        Rprintf("  > prediction for all observations is NA because the probabilities are missing.\n");
+
+    }/*THEN*/
+    else if (nmax[0] == 1) {
 
       for (int i = 0; i < nobs; i++)
         res[i] = maxima[0];
@@ -218,7 +226,7 @@ double *dscratch = NULL, *buf = NULL;
 
 }/*C_DISCRETE_PREDICT*/
 
-/* predict the value of a conditional gaussian node. */
+/* predict the value of a conditional Gaussian node. */
 void c_cgaussian_predict(ldist ld, double **ccols, int ncont, int *configs,
     int nobs, double *res, bool debugging) {
 
@@ -259,8 +267,8 @@ double *beta = ld.cg.coefs, *beta_offset = NULL;
 }/*C_CGAUSSIAN_PREDICT*/
 
 /* predict the (expected) value of a zero-inflated count node. */
-void c_zero_inflated_predict(ldist ld, fitted_node_e type, tabular parents, int nobs,
-    double *res, bool debugging) {
+void c_zero_inflated_predict(ldist ld, fitted_node_e type, tabular parents,
+    int nobs, double *res, bool debugging) {
 
 double *params1 = NULL, *params2 = NULL;
 
@@ -272,16 +280,15 @@ double *params1 = NULL, *params2 = NULL;
     double shape = ld.zihp.dispersion;
 
     /* translate the regression coefficients into canonical parameters. */
-    zihp_coefs_to_params(params1, ld.zihp.inflation, params2, ld.zihp.intensity,
-      parents);
+    zihp_coefs_to_params(params1, ld.zihp.inflation, params2,
+      ld.zihp.intensity, parents);
 
     for (int i = 0; i < nobs; i++) {
 
       res[i] = (1 - params1[i]) * hypois_mean(params2[i], shape);
 
       if (debugging)
-        Rprintf("  > prediction for observation %d is %lf with zero-inflation "
-          "probability %lf, intensity %lf and dispersion %lf.\n",
+        Rprintf("  > prediction for observation %d is %lf with zero-inflation probability %lf, intensity %lf and dispersion %lf.\n",
           i + 1, res[i], params1[i], params2[i], shape);
 
     }/*FOR*/
@@ -297,11 +304,10 @@ double *params1 = NULL, *params2 = NULL;
 
     for (int i = 0; i < nobs; i++) {
 
-      res[i] = (1 - params1[i]) * shape * params2[i] / (1 - params2[i]);
+      res[i] = (1 - params1[i]) * negbin_mean(params2[i], shape);
 
       if (debugging)
-        Rprintf("  > prediction for observation %d is %lf with zero-inflation "
-          "probability %lf, success probability %lf, number of failures %lf.\n",
+        Rprintf("  > prediction for observation %d is %lf with zero-inflation probability %lf, success probability %lf, number of failures %lf.\n",
           i + 1, res[i], params1[i], params2[i], shape);
 
     }/*FOR*/
@@ -311,4 +317,4 @@ double *params1 = NULL, *params2 = NULL;
   Free1D(params1);
   Free1D(params2);
 
-}/*C_ZIGDAG_PREDICT*/
+}/*C_ZERO_INFLATED_PREDICT*/

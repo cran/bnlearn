@@ -7,8 +7,7 @@
 #include "../../minimal/strings.h"
 #include "../preprocessing.h"
 
-/* transform an array of cutpoints into label strings that resemble those
- * produced by cut() in R. */
+/* transform an array of cutpoints into label strings, like cut() in R. */
 static SEXP cutpoints_to_levels(double *cutpoints, int nbreaks) {
 
 int i = 0;
@@ -19,7 +18,7 @@ SEXP levels;
 
   for (i = 0; i < nbreaks; i++) {
 
-    snprintf(buf, 100, "%s%g,%g]", (i == 0) ? "[" : "(",
+    snprintf(buf, sizeof(buf), "%s%g,%g]", (i == 0) ? "[" : "(",
       cutpoints[i], cutpoints[i + 1]);
 
     SET_STRING_ELT(levels, i, mkChar(buf));
@@ -32,47 +31,65 @@ SEXP levels;
 
 }/*CUTPOINTS_TO_LEVELS*/
 
-static void copy_cutpoints(double *cutpoints, int nbreaks, SEXP list, int idx) {
+/* set the levels, class of a discretized variable, saving cutpoints as well. */
+static void make_factor(SEXP factor, double *cutpoints, int nbreaks,
+    bool ordered, SEXP attached_cutpoints, int idx) {
 
-SEXP temp;
+SEXP levels, temp;
 
-    PROTECT(temp = allocVector(REALSXP, nbreaks + 1));
-    memcpy(REAL(temp), cutpoints, (nbreaks + 1) * sizeof(double));
-    SET_VECTOR_ELT(list, idx, temp);
-    UNPROTECT(1);
+  PROTECT(levels = cutpoints_to_levels(cutpoints, nbreaks));
+  setAttrib(factor, R_LevelsSymbol, levels);
+  if (ordered)
+    setAttrib(factor, R_ClassSymbol, mkStringVec(2, "ordered", "factor"));
+  else
+    setAttrib(factor, R_ClassSymbol, mkString("factor"));
 
-}/*COPY_CUTPOINTS*/
+  PROTECT(temp = allocVector(REALSXP, nbreaks + 1));
+  memcpy(REAL(temp), cutpoints, (nbreaks + 1) * sizeof(double));
+  SET_VECTOR_ELT(attached_cutpoints, idx, temp);
+
+  UNPROTECT(2);
+
+}/*MAKE_FACTOR*/
+
+/* discretize a continuous variable using either intervals or quantiles. */
+static int marginal_variable(discretization_e m, tabular orig, int j,
+    int *factor, int nbreaks, double *cutpoints, bool debugging) {
+
+  if (m == INTERVAL)
+    return interval_discretization(orig.ccol[orig.map[j]], factor, nbreaks,
+             cutpoints, orig.m.nobs, debugging);
+  else
+    return quantile_discretization(orig.ccol[orig.map[j]], factor, nbreaks,
+             cutpoints, orig.m.nobs, orig.m.flag[j].complete, debugging);
+
+}/*MARGINAL_VARIABLE*/
 
 SEXP marginal_discretize(SEXP data, SEXP method, SEXP breaks, SEXP ordered,
     SEXP debug) {
 
-int i = 0, j = 0, max_nbreaks = 0, errcode = 0;
+int j = 0, max_nbreaks = 0, errcode = 0;
 int *nbreaks = INTEGER(breaks), *create_ordered = LOGICAL(ordered);
 bool debugging = isTRUE(debug);
 const char *cur_node = NULL;
 double *cutpoints = NULL;
 tabular orig = { 0 };
 discretization_e m = discretization_to_enum(CHAR(STRING_ELT(method, 0)));
-SEXP discretized, new_factor, new_levels, metadata, complete_nodes;
+SEXP discretized, new_factor;
 SEXP attached_cutpoints;
 
-  /* extract the metadata from the data. */
-  PROTECT(metadata = getAttrib(data, BN_MetaDataSymbol));
-  PROTECT(complete_nodes = getListElement(metadata, "complete.nodes"));
+  if ((m != INTERVAL) && (m != QUANTILE))
+    error("unknown marginal discretization method.");
 
-  /* store the data in a data table that allows both discrete and continuous
-   * variables, with the understanding that continuous variables are not
-   * necessarily Gaussian. */
-  orig = tabular_from_SEXP(data, 0, 0);
-  meta_copy_names(&(orig.m), 0, data);
-  meta_init_flags(&(orig.m), 0, complete_nodes, R_NilValue);
+  /* store the data in a data table, including names and completeness flags. */
+  orig = tabular_from_SEXP(data, 0, 0, R_NilValue);
 
   /* set up the return value. */
   PROTECT(discretized = allocVector(VECSXP, orig.m.ncols));
   setAttrib(discretized, R_NamesSymbol, getAttrib(data, R_NamesSymbol));
 
-  for (i = 0; i < orig.m.ncols; i++)
-    max_nbreaks = (max_nbreaks > nbreaks[i]) ? max_nbreaks : nbreaks[i];
+  for (j = 0; j < orig.m.ncols; j++)
+    max_nbreaks = (max_nbreaks > nbreaks[j]) ? max_nbreaks : nbreaks[j];
 
   /* set up the cutpoints, which will be attached to the return value. */
   PROTECT(attached_cutpoints = allocVector(VECSXP, orig.m.ncols));
@@ -82,78 +99,51 @@ SEXP attached_cutpoints;
    * labels for the factor levels. */
   cutpoints = Calloc1D(max_nbreaks + 1, sizeof(double));
 
-  if ((m == INTERVAL) || (m == QUANTILE)) {
+  for (j = 0; j < orig.m.ncols; j++) {
 
-    for (j = 0; j < orig.m.ncols; j++) {
+    cur_node = orig.m.names[j];
 
-      cur_node = orig.m.names[j];
+    if (debugging)
+      Rprintf("* %s discretization of variable %s.\n",
+        m == INTERVAL ? "interval" : "quantile", cur_node);
+
+    if (orig.m.flag[j].discrete) {
+
+      /* leave discrete variables alone, just copy them over. */
+      SET_VECTOR_ELT(discretized, j, VECTOR_ELT(data, j));
 
       if (debugging)
-        Rprintf("* %s discretization of variable %s.\n",
-          m == INTERVAL ? "interval" : "quantile", cur_node);
+        Rprintf("  > skipping variable %s, already discrete.\n", cur_node);
 
-      if (orig.m.flag[j].discrete) {
+      continue;
 
-        /* leave discrete variables alone, just copy them over. */
-        SET_VECTOR_ELT(discretized, j, VECTOR_ELT(data, j));
+    }/*THEN*/
 
-        if (debugging)
-          Rprintf("  > skipping variable %s, already discrete.\n", cur_node);
+    /* allocate the factor and save it into the return value. */
+    PROTECT(new_factor = allocVector(INTSXP, orig.m.nobs));
+    SET_VECTOR_ELT(discretized, j, new_factor);
+    UNPROTECT(1);
 
-        continue;
+    errcode = marginal_variable(m, orig, j, INTEGER(new_factor), nbreaks[j],
+                cutpoints, debugging);
 
-      }/*THEN*/
+    /* check whether the discretization was successful. */
+    if (errcode) {
 
-      /* allocate and initialize the factor. */
-      PROTECT(new_factor = allocVector(INTSXP, orig.m.nobs));
-
-      if (m == INTERVAL) {
-
-        errcode =
-          interval_discretization(orig.ccol[orig.map[j]], INTEGER(new_factor),
-            nbreaks[j], cutpoints, orig.m.nobs, debugging);
-
-      }/*THEN*/
-      else if (m == QUANTILE) {
-
-        errcode =
-          quantile_discretization(orig.ccol[orig.map[j]], INTEGER(new_factor),
-            nbreaks[j], cutpoints, orig.m.nobs, orig.m.flag[j].complete,
-            debugging);
-
-      }/*THEN*/
-
-      /* check whether the discretization was successful, and produce an error
-       * instead of returning a data frame if not. */
-      if (errcode) {
-
-        Free1D(cutpoints);
-        FreeTAB(orig);
-        UNPROTECT(4);
-
-        error("discretizing variable %s into %d levels produced zero-length intervals.",
-          cur_node, nbreaks[j]);
-
-      }/*THEN*/
-
-      /* set the levels and the class label. */
-      PROTECT(new_levels = cutpoints_to_levels(cutpoints, nbreaks[j]));
-      setAttrib(new_factor, R_LevelsSymbol, new_levels);
-      if (create_ordered[j])
-        setAttrib(new_factor, R_ClassSymbol, mkStringVec(2, "ordered", "factor"));
-      else
-        setAttrib(new_factor, R_ClassSymbol, mkString("factor"));
-
-      /* save the cutpoints. */
-      copy_cutpoints(cutpoints, nbreaks[j], attached_cutpoints, j);
-
-      /* save the factor into the return value. */
-      SET_VECTOR_ELT(discretized, j, new_factor);
+      Free1D(cutpoints);
+      FreeTAB(orig);
       UNPROTECT(2);
 
-    }/*FOR*/
+      error("discretizing variable %s into %d levels produced zero-length intervals.",
+        cur_node, nbreaks[j]);
 
-  }/*THEN*/
+    }/*THEN*/
+
+    /* set the levels and the class label, and save the cutpoints. */
+    make_factor(new_factor, cutpoints, nbreaks[j], create_ordered[j],
+      attached_cutpoints, j);
+
+  }/*FOR*/
 
   /* make sure the return value is a data frame. */
   PROTECT(discretized = minimal_data_frame(discretized, orig.m.nobs));
@@ -163,7 +153,7 @@ SEXP attached_cutpoints;
   Free1D(cutpoints);
   FreeTAB(orig);
 
-  UNPROTECT(5);
+  UNPROTECT(3);
 
   return discretized;
 
@@ -172,7 +162,7 @@ SEXP attached_cutpoints;
 SEXP joint_discretize(SEXP data, SEXP method, SEXP breaks, SEXP ordered,
     SEXP initial_discretization, SEXP initial_breaks, SEXP debug) {
 
-int i = 0, j = 0, max_nbreaks = 0, errcode = 0;
+int j = 0, max_nbreaks = 0;
 int *nbreaks = INTEGER(breaks), *ibreaks = INTEGER(initial_breaks);
 int *create_ordered = LOGICAL(ordered);
 double **all_cutpoints = NULL;
@@ -183,156 +173,103 @@ tabular orig = { 0 };
 discretization_e m = discretization_to_enum(CHAR(STRING_ELT(method, 0)));
 discretization_e idisc =
   discretization_to_enum(CHAR(STRING_ELT(initial_discretization, 0)));
-SEXP discretized, new_factor, new_levels, metadata, complete_nodes;
-SEXP *all_SEXPs = NULL;
+SEXP discretized, new_factor;
 SEXP attached_cutpoints;
 
-  /* extract the metadata from the data. */
-  PROTECT(metadata = getAttrib(data, BN_MetaDataSymbol));
-  PROTECT(complete_nodes = getListElement(metadata, "complete.nodes"));
+  if (m != HARTEMINK)
+    error("unknown joint discretization method.");
 
-  /* store the data in a data table that allows both discrete and continuous
-   * variables, with the understanding that continuous variables are not
-   * necessarily Gaussian. */
-  orig = tabular_from_SEXP(data, 0, 0);
-  meta_copy_names(&(orig.m), 0, data);
-  meta_init_flags(&(orig.m), 0, complete_nodes, R_NilValue);
+  /* store the data in a data table, including names and completeness flags. */
+  orig = tabular_from_SEXP(data, 0, 0, R_NilValue);
 
   /* set up the return value. */
   PROTECT(discretized = allocVector(VECSXP, orig.m.ncols));
   setAttrib(discretized, R_NamesSymbol, getAttrib(data, R_NamesSymbol));
 
-  for (i = 0; i < orig.m.ncols; i++)
-    max_nbreaks = (max_nbreaks > ibreaks[i]) ? max_nbreaks : ibreaks[i];
+  for (j = 0; j < orig.m.ncols; j++)
+    max_nbreaks = (max_nbreaks > ibreaks[j]) ? max_nbreaks : ibreaks[j];
 
   /* set up the cutpoints, which will be attached to the return value. */
   PROTECT(attached_cutpoints = allocVector(VECSXP, orig.m.ncols));
   setAttrib(attached_cutpoints, R_NamesSymbol, getAttrib(data, R_NamesSymbol));
 
-  if (m == HARTEMINK) {
+  /* store the transformed data after the initial discretization, and pass
+   * that to Hartemink's method to keep the whole thing modular. */
+  workspace = empty_tabular(orig.m.nobs, orig.m.ncols, 0);
+  meta_copy_names(&(workspace.m), 0, data);
 
-    /* store the transformed data after the initial discretization, and pass
-     * that to Hartemink's method to keep the whole thing modular. */
-    workspace = empty_tabular(orig.m.nobs, orig.m.ncols, 0);
-    meta_copy_names(&(workspace.m), 0, data);
+  /* cutpoints used in the discretization should be stored to produce the
+   * labels for the factor levels. */
+  all_cutpoints =
+    (double **)Calloc2D(orig.m.ncols, max_nbreaks + 1, sizeof(double));
 
-    /* cutpoints used in the discretization should be stored to produce the
-     * labels for the factor levels. */
-    all_cutpoints =
-      (double **)Calloc2D(orig.m.ncols, max_nbreaks + 1, sizeof(double));
-    all_SEXPs = Calloc1D(orig.m.ncols, sizeof(SEXP));
+  for (j = 0; j < orig.m.ncols; j++) {
 
-    for (j = 0; j < orig.m.ncols; j++) {
+    cur_node = orig.m.names[j];
 
-      cur_node = orig.m.names[orig.map[j]];
+    /* mark discrete variables as fixed, they should not be modified when
+     * levels are collapsed later on. */
+    if (orig.m.flag[j].discrete) {
 
-      /* mark discrete variables as fixed, they should not be modified when
-       * levels are collapsed later on. */
-      if (orig.m.flag[j].discrete) {
+      workspace.dcol[j] = orig.dcol[orig.map[j]];
+      workspace.nlvl[j] = orig.nlvl[orig.map[j]];
+      workspace.m.flag[j].fixed = TRUE;
+      SET_VECTOR_ELT(discretized, j, VECTOR_ELT(data, j));
 
-        workspace.dcol[j] = orig.dcol[orig.map[j]];
-        workspace.nlvl[j] = orig.nlvl[orig.map[j]];
-        workspace.m.flag[j].fixed = TRUE;
-        all_SEXPs[j] = VECTOR_ELT(data, j);
+      continue;
 
-        continue;
+    }/*THEN*/
+
+    if (debugging)
+      Rprintf("* %s discretization of variable %s.\n",
+        idisc == INTERVAL ? "interval" : "quantile", cur_node);
+
+    /* allocate the factor and save it into the return value. */
+    PROTECT(new_factor = allocVector(INTSXP, orig.m.nobs));
+    SET_VECTOR_ELT(discretized, j, new_factor);
+    UNPROTECT(1);
+    workspace.dcol[j] = INTEGER(new_factor);
+
+    /* perform the initial discretization using intervals or quantiles, reducing
+     * breaks as needed to avoid zero-length intervals. */
+    while (marginal_variable(idisc, orig, j, workspace.dcol[j], ibreaks[j],
+             all_cutpoints[j], debugging)) {
+
+      if (ibreaks[j] == nbreaks[j]) {
+
+        Free2D(all_cutpoints, orig.m.ncols);
+        FreeTAB(workspace);
+        FreeTAB(orig);
+        UNPROTECT(2);
+
+        error("discretizing node %s produces zero-length intervals even with %d cutpoints.",
+          cur_node, nbreaks[j]);
 
       }/*THEN*/
 
       if (debugging)
-        Rprintf("* %s discretization of variable %s.\n",
-          idisc == INTERVAL ? "interval" : "quantile", cur_node);
+        Rprintf("  > reducing cutpoints from %d to %d.\n",
+          ibreaks[j], ibreaks[j] - 1);
 
-      /* perform the initial discretization using intervals or quantiles. */
-      PROTECT(new_factor = allocVector(INTSXP, orig.m.nobs));
-      workspace.dcol[j] = INTEGER(new_factor);
+      ibreaks[j]--;
 
-try_again:
+    }/*WHILE*/
 
-      workspace.nlvl[j] = ibreaks[j];
+    workspace.nlvl[j] = ibreaks[j];
 
-      if (idisc == INTERVAL) {
+  }/*FOR*/
 
-        errcode =
-          interval_discretization(orig.ccol[orig.map[j]], workspace.dcol[j],
-            ibreaks[j], all_cutpoints[j], orig.m.nobs, debugging);
+  /* run Hartemink's algorithm to collapse the intervals produced above. */
+  hartemink_discretization(workspace, nbreaks, all_cutpoints, debugging);
 
-      }/*THEN*/
-      else if (idisc == QUANTILE) {
+  /* construct the labels of the levels and set them. */
+  for (j = 0; j < workspace.m.ncols; j++) {
 
-        errcode =
-          quantile_discretization(orig.ccol[orig.map[j]], workspace.dcol[j],
-            ibreaks[j], all_cutpoints[j], orig.m.nobs, orig.m.flag[j].complete,
-            debugging);
+    if (orig.m.flag[j].continuous)
+      make_factor(VECTOR_ELT(discretized, j), all_cutpoints[j], nbreaks[j],
+        create_ordered[j], attached_cutpoints, j);
 
-      }/*THEN*/
-
-      /* check whether the discretization was successful, try again with fewer
-       * cutpoints if possible. */
-      if (errcode) {
-
-        if (ibreaks[j] == nbreaks[j]) {
-
-          Free2D(all_cutpoints, orig.m.ncols);
-          Free1D(all_SEXPs);
-          FreeTAB(workspace);
-          FreeTAB(orig);
-          UNPROTECT(3);
-
-          error("discretizing node %s produces zero-length intervals even with %d cutpoints.",
-            cur_node, nbreaks[j]);
-
-        }/*THEN*/
-        else {
-
-          if (debugging)
-            Rprintf("  > reducing cutpoints from %d to %d.\n",
-              ibreaks[j], ibreaks[j] - 1);
-
-          ibreaks[j]--;
-          goto try_again;
-
-        }/*ELSE*/
-
-      }/*THEN*/
-
-      all_SEXPs[j] = new_factor;
-
-    }/*FOR*/
-
-    /* run Hartemink's algorithm to collapse the intervals produced by interval
-     * or quantile discretization above. */
-    hartemink_discretization(workspace, nbreaks, all_cutpoints, debugging);
-
-    /* construct the labels of the levels and set them. */
-    for (j = 0; j < workspace.m.ncols; j++) {
-
-      if (orig.m.flag[j].continuous) {
-
-        PROTECT(new_levels = cutpoints_to_levels(all_cutpoints[j], nbreaks[j]));
-        setAttrib(all_SEXPs[j], R_LevelsSymbol, new_levels);
-        if (create_ordered[j])
-          setAttrib(all_SEXPs[j], R_ClassSymbol, mkStringVec(2, "ordered", "factor"));
-        else
-          setAttrib(all_SEXPs[j], R_ClassSymbol, mkString("factor"));
-
-        /* save the cutpoints. */
-        copy_cutpoints(all_cutpoints[j], nbreaks[j], attached_cutpoints, j);
-
-        UNPROTECT(1);
-
-      }/*THEN*/
-
-      SET_VECTOR_ELT(discretized, j, all_SEXPs[j]);
-
-    }/*FOR*/
-
-  }/*THEN*/
-  else {
-
-    error("unknown joint discretization method.");
-
-  }/*ELSE*/
+  }/*FOR*/
 
   /* make sure the return value is a data frame. */
   PROTECT(discretized = minimal_data_frame(discretized, orig.m.nobs));
@@ -342,9 +279,8 @@ try_again:
   FreeTAB(orig);
   FreeTAB(workspace);
   Free2D(all_cutpoints, orig.m.ncols);
-  Free1D(all_SEXPs);
 
-  UNPROTECT(5 + orig.nccols);
+  UNPROTECT(3);
 
   return discretized;
 

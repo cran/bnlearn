@@ -1,15 +1,21 @@
 #include "../include/rcore.h"
 #include "../include/graph.h"
+#include "../core/allocations.h"
+#include "../math/sparse.amat.h"
 #include "../minimal/common.h"
 
-/* find out the partial ordering of the nodes of a DAG. */
-SEXP topological_ordering(SEXP bn, SEXP root_nodes, SEXP reverse, SEXP debug) {
+/* find out the partial ordering of the nodes of a DAG, as the length of the
+ * longest path from the root nodes. */
+SEXP topological_ordering(SEXP bn, SEXP root_nodes, SEXP reverse,
+    SEXP debug) {
 
-int *depth = NULL, *matched = NULL;
-int d = 0, i = 0, j = 0, changed = 0, nnodes = 0;
+int i = 0, j = 0, k = 0, nnodes = 0, narcs = 0, head = 0, tail = 0;
+int *depth = NULL, *from = NULL, *to = NULL, *queue = NULL;
+int *nincoming = NULL;
+bool *reached = NULL, debugging = isTRUE(debug);
 char *direction = NULL;
-bool debugging = isTRUE(debug);
-SEXP nodes_data, nodes, try, children, ordering;
+sparse_amat sam = { 0 };
+SEXP nodes_data, nodes, labels, targets, roots, children, ordering;
 
   if (isTRUE(reverse))
     direction = "parents";
@@ -26,83 +32,131 @@ SEXP nodes_data, nodes, try, children, ordering;
   PROTECT(nodes = getAttrib(nodes_data, R_NamesSymbol));
   nnodes = length(nodes);
 
-  /* allocate a status vector to track the ordering of the nodes. */
+  /* collect the children of each node, and match them once. */
+  for (i = 0; i < nnodes; i++)
+    narcs += length(getListElement(VECTOR_ELT(nodes_data, i), direction));
+
+  PROTECT(labels = allocVector(STRSXP, narcs));
+  from = Calloc1D(narcs, sizeof(int));
+  to = Calloc1D(narcs, sizeof(int));
+
+  for (i = 0, k = 0; i < nnodes; i++) {
+
+    children = getListElement(VECTOR_ELT(nodes_data, i), direction);
+
+    for (j = 0; j < length(children); j++, k++) {
+
+      SET_STRING_ELT(labels, k, STRING_ELT(children, j));
+      from[k] = i;
+
+    }/*FOR*/
+
+  }/*FOR*/
+
+  PROTECT(targets = match(nodes, labels, 0));
+  for (k = 0; k < narcs; k++)
+    to[k] = INTEGER(targets)[k] - 1;
+
+  /* build the sparse adjacency matrix of the graph. */
+  sam = new_sparse_amat(from, to, narcs, nnodes);
+  Free1D(from);
+  Free1D(to);
+
+  /* allocate the return value, which holds the depth of each node. */
   PROTECT(ordering = allocVector(INTSXP, nnodes));
   depth = INTEGER(ordering);
   memset(depth, '\0', nnodes * sizeof(int));
 
+  reached = Calloc1D(nnodes, sizeof(bool));
+  nincoming = Calloc1D(nnodes, sizeof(int));
+  queue = Calloc1D(nnodes, sizeof(int));
+
   if (debugging)
-    Rprintf("* currently at depth 1 (starting BFS).\n");
+    Rprintf("* starting from the root nodes.\n");
 
-  /* set the root nodes as the starting point of the BFS. */
-  PROTECT(try = match(nodes, root_nodes, 0));
-  matched = INTEGER(try);
+  /* mark the nodes reachable from the root nodes. */
+  PROTECT(roots = match(nodes, root_nodes, 0));
 
-  for (i = 0; i < length(try); i++) {
+  for (i = 0; i < length(roots); i++) {
 
-    if (debugging)
-      Rprintf("  > got node %s.\n", NODE(matched[i] - 1));
+    k = INTEGER(roots)[i] - 1;
+    depth[k] = 1;
 
-    depth[matched[i] - 1] = 1;
+    if (!reached[k]) {
+
+      if (debugging)
+        Rprintf("  > got root node %s.\n", LABEL(nodes, k));
+
+      reached[k] = TRUE;
+      queue[tail++] = k;
+
+    }/*THEN*/
 
   }/*FOR*/
 
-  UNPROTECT(1);
+  while (head < tail) {
 
-  /* now let's go down from the roots to the leafs, one layer at a time. */
-  for (d = 1; d <= nnodes; d++) {
+    int u = queue[head++];
 
-    if (debugging)
-      Rprintf("* currently at depth %d.\n", d + 1);
+    for (k = sam.rowptr[u]; k < sam.rowptr[u + 1]; k++) {
 
-    /* reset the changed flag. */
-    changed = 0;
+      int v = sam.colidx[k];
 
-    for (i = 0; i < nnodes; i++) {
+      nincoming[v]++;
 
-      /* this node has already been visisted, skip. */
-      if (depth[i] < d)
-        continue;
+      if (!reached[v]) {
 
-      children = getListElement(VECTOR_ELT(nodes_data, i), direction);
+        reached[v] = TRUE;
+        queue[tail++] = v;
 
-      /* this node is a leaf, nothing to do, move along. */
-      if (length(children) == 0)
-        continue;
-
-      /* set the changed flag. */
-      changed = 1;
-
-      PROTECT(try = match(nodes, children, 0));
-      matched = INTEGER(try);
-
-      /* set the correct depth to the children of this node. */
-      for (j = 0; j < length(try); j++) {
-
-        if (debugging)
-          Rprintf("  > got node %s from %s.\n",
-            NODE(matched[j] - 1), NODE(i));
-
-        depth[matched[j] - 1] = d + 1;
-
-      }/*FOR*/
-
-      UNPROTECT(1);
+      }/*THEN*/
 
     }/*FOR*/
 
-    /* all nodes have been visited, break. */
-    if (!changed) break;
+  }/*WHILE*/
 
-  }/*FOR*/
+  if (debugging)
+    Rprintf("* visiting the nodes in topological order.\n");
 
-  if (debugging > 0)
+  /* visit the reachable nodes in topological order, starting from those
+   * without incoming arcs. */
+  for (i = 0, head = 0, tail = 0; i < nnodes; i++)
+    if (reached[i] && (nincoming[i] == 0))
+      queue[tail++] = i;
+
+  while (head < tail) {
+
+    int u = queue[head++];
+
+    if (debugging)
+      Rprintf("  > node %s is at depth %d.\n", LABEL(nodes, u), depth[u]);
+
+    for (k = sam.rowptr[u]; k < sam.rowptr[u + 1]; k++) {
+
+      int v = sam.colidx[k];
+
+      if (depth[v] < depth[u] + 1)
+        depth[v] = depth[u] + 1;
+
+      if (--nincoming[v] == 0)
+        queue[tail++] = v;
+
+    }/*FOR*/
+
+  }/*WHILE*/
+
+  if (debugging)
     Rprintf("* all nodes have been visited.\n");
 
   /* add the node labels to the return value. */
   setAttrib(ordering, R_NamesSymbol, nodes);
 
-  UNPROTECT(2);
+  FreeSparseAMAT(sam);
+  Free1D(reached);
+  Free1D(nincoming);
+  Free1D(queue);
+
+  UNPROTECT(5);
 
   return ordering;
 

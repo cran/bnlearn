@@ -1,237 +1,65 @@
 #include "../../include/rcore.h"
+#include "../../core/allocations.h"
 #include "../../include/globals.h"
 #include "../../minimal/common.h"
 #include "../../minimal/strings.h"
 #include "../../scores/scores.h"
 
-static SEXP score_delta_helper(SEXP net, SEXP arc, SEXP operator, int children,
-    int both) {
+/* build the parents sparse adjacency matrix from another sparse matrix. */
+static sparse_amat score_delta_sam_from_base(sparse_amat base, int tail_node,
+    int head_node, const char *op) {
 
-int i = 0, k = 0;
-char *op = (char *) CHAR(STRING_ELT(operator, 0));
-SEXP fromCHAR, toCHAR, fromSTR, toSTR;
-SEXP fake, nodes, parents_from, parents_to, children_from;
-SEXP start, cur_n, cur_p, cur_c, temp, name_nodes, name_cached;
+sparse_amat sam = { 0 };
+int nnodes = base.dim, narcs = 0, cap = base.narcs + 1;
+int *from = NULL, *to = NULL;
+bool drop_arc = (strcmp(op, "drop") == 0);
 
-  PROTECT(fromCHAR = STRING_ELT(arc, 0));
-  PROTECT(toCHAR = STRING_ELT(arc, 1));
-  PROTECT(fromSTR = allocVector(STRSXP, 1));
-  PROTECT(toSTR = allocVector(STRSXP, 1));
-  SET_STRING_ELT(fromSTR, 0, fromCHAR);
-  SET_STRING_ELT(toSTR, 0, toCHAR);
+  from = Calloc1D(cap, sizeof(int));
+  to = Calloc1D(cap, sizeof(int));
 
-  /* allocate the return value. */
-  PROTECT(fake = allocVector(VECSXP, 1));
+  /* read the base arcs off the parents (row = child, colidx = parents),
+   * dropping the operated arc for drop. */
+  for (int r = 0; r < nnodes; r++) {
 
-  /* allocate and initialize the names of the elements of the fake network. */
-  PROTECT(name_nodes = mkString("nodes"));
-  PROTECT(name_cached = allocVector(STRSXP, 1 + children));
-  SET_STRING_ELT(name_cached, 0, mkChar("parents"));
-  if (children)
-    SET_STRING_ELT(name_cached, 1, mkChar("children"));
+    for (int p = base.rowptr[r]; p < base.rowptr[r + 1]; p++) {
 
-  start = getListElement(net, "nodes");
+      int f = base.colidx[p], t = r;
 
-  if (!strcmp(op, "set")) {
+      /* drop removes the arc; set removes its reverse to avoid cycles. */
+      if (drop_arc && (f == tail_node) && (t == head_node))
+        continue;
+      if (!drop_arc && (f == head_node) && (t == tail_node))
+        continue;
 
-    /* adding the arc to the graph. */
-    PROTECT(nodes = allocVector(VECSXP, 1 + both));
-    PROTECT(temp = allocVector(VECSXP, 1 + children));
+      from[narcs] = f;
+      to[narcs++] = t;
 
-    cur_n = getListElement(start, (char *) CHAR(toCHAR));
-    cur_p = getListElement(cur_n, "parents");
+    }/*FOR*/
 
-    PROTECT(parents_to = allocVector(STRSXP, length(cur_p) + 1));
+  }/*FOR*/
 
-    /* the new parents are the old ones plus the other node incident on
-     * the arc. */
-    for (i = 0; i < length(cur_p); i++)
-      SET_STRING_ELT(parents_to, i, STRING_ELT(cur_p, i));
-    SET_STRING_ELT(parents_to, length(cur_p), STRING_ELT(arc, 0));
-    SET_VECTOR_ELT(temp, 0, parents_to);
+  /* add the arc. */
+  if (strcmp(op, "set") == 0) {
 
-    if (children) {
-
-      /* make sure the other endpoint of the arc is not a parent and a child
-       * at the same time. */
-      cur_c = getListElement(cur_n, "children");
-
-      PROTECT(cur_c = string_delete(cur_c, fromSTR, NULL));
-      SET_VECTOR_ELT(temp, 1, cur_c);
-      UNPROTECT(1);
-
-    }/*THEN*/
-
-    if (both) {
-
-      /* set the names in the structure. */
-      setAttrib(nodes, R_NamesSymbol, arc);
-      setAttrib(temp, R_NamesSymbol, name_cached);
-      /* assign the second node. */
-      SET_VECTOR_ELT(nodes, 1, duplicate(temp));
-
-      /* work on the second node. */
-      cur_n = getListElement(start, (char *) CHAR(fromCHAR));
-      cur_c = getListElement(cur_n, "children");
-
-      PROTECT(children_from = allocVector(STRSXP, length(cur_c) + 1));
-
-      /* the new children are the old ones plus the other node incident on
-       * the arc. */
-      for (i = 0; i < length(cur_c); i++)
-        SET_STRING_ELT(children_from, i, STRING_ELT(cur_c, i));
-      SET_STRING_ELT(children_from, length(cur_c), STRING_ELT(arc, 1));
-      SET_VECTOR_ELT(temp, 1, children_from);
-
-      /* make sure the other endpoint of the arc is not a parent and a child
-       * at the same time. */
-      cur_p = getListElement(cur_n, "parents");
-      PROTECT(cur_p = string_delete(cur_p, toSTR, NULL));
-      SET_VECTOR_ELT(temp, 0, cur_p);
-
-      /* assign the first node. */
-      SET_VECTOR_ELT(nodes, 0, temp);
-
-      UNPROTECT(2);
-
-    }/*THEN*/
-    else {
-
-      /* set the names in the structure. */
-
-      setAttrib(nodes, R_NamesSymbol, toSTR);
-      setAttrib(temp, R_NamesSymbol, name_cached);
-      /* assign the only node. */
-      SET_VECTOR_ELT(nodes, 0, temp);
-
-    }/*ELSE*/
-
-    UNPROTECT(3);
+    from[narcs] = tail_node;
+    to[narcs++] = head_node;
 
   }/*THEN*/
-  else if (!strcmp(op, "drop")) {
 
-    /* dropping the arc from the graph. */
-    PROTECT(nodes = allocVector(VECSXP, 1 + both));
-    PROTECT(temp = allocVector(VECSXP, 1 + children));
+  /* transposing swaps the endpoints, turning children into parents. */
+  sam = new_sparse_amat(to, from, narcs, nnodes);
+  sam.labels = Calloc1D(nnodes, sizeof(char *));
+  for (int k = 0; k < nnodes; k++)
+    sam.labels[k] = base.labels[k];
 
-    cur_n = getListElement(start, (char *) CHAR(toCHAR));
-    cur_p = getListElement(cur_n, "parents");
+  Free1D(from);
+  Free1D(to);
 
-    PROTECT(parents_to = allocVector(STRSXP, length(cur_p) - 1));
+  return sam;
 
-    /* the new parents are the old ones except the other node incident on
-     * the arc. */
-    for (i = 0, k = 0; i < length(cur_p); i++)
-      if (strcmp(CHAR(STRING_ELT(cur_p, i)), (char *)CHAR(fromCHAR)) != 0)
-        SET_STRING_ELT(parents_to, k++, STRING_ELT(cur_p, i));
+}/*SCORE_DELTA_SAM_FROM_BASE*/
 
-    SET_VECTOR_ELT(temp, 0, parents_to);
-    if (children)
-      SET_VECTOR_ELT(temp, 1, getListElement(cur_n, "children"));
-
-    if (both) {
-
-      /* set the names in the structure. */
-      setAttrib(nodes, R_NamesSymbol, arc);
-      setAttrib(temp, R_NamesSymbol, name_cached);
-      /* assign the second node. */
-      SET_VECTOR_ELT(nodes, 1, duplicate(temp));
-
-      /* work on the second node. */
-      cur_n = getListElement(start, (char *) CHAR(fromCHAR));
-      cur_c = getListElement(cur_n, "children");
-
-      PROTECT(children_from = allocVector(STRSXP, length(cur_c) - 1));
-
-      /* the new children are the old ones except the other node incident on
-       * the arc. */
-      for (i = 0, k = 0; i < length(cur_c); i++)
-        if (strcmp(CHAR(STRING_ELT(cur_c, i)), (char *) CHAR(toCHAR)) != 0)
-          SET_STRING_ELT(children_from, k++, STRING_ELT(cur_c, i));
-
-      SET_VECTOR_ELT(temp, 0, getListElement(cur_n, "parents"));
-      SET_VECTOR_ELT(temp, 1, children_from);
-      /* assign the first node. */
-      SET_VECTOR_ELT(nodes, 0, temp);
-
-      UNPROTECT(1);
-
-    }/*THEN*/
-    else {
-
-      /* set the names in the structure. */
-      setAttrib(nodes, R_NamesSymbol, toSTR);
-      setAttrib(temp, R_NamesSymbol, name_cached);
-      /* assign the only node. */
-      SET_VECTOR_ELT(nodes, 0, temp);
-
-    }/*ELSE*/
-
-    UNPROTECT(3);
-
-  }/*THEN*/
-  else {
-
-    /* reversing the arc in the graph. */
-    PROTECT(nodes = allocVector(VECSXP, 2));
-    PROTECT(temp = allocVector(VECSXP, 1 + children));
-    setAttrib(nodes, R_NamesSymbol, arc);
-    setAttrib(temp, R_NamesSymbol, name_cached);
-
-    /* add "to" to the parents of "from". */
-    cur_n = getListElement(start, (char *) CHAR(fromCHAR));
-    cur_p = getListElement(cur_n, "parents");
-
-    PROTECT(parents_from = allocVector(STRSXP, length(cur_p) + 1));
-
-    for (i = 0; i < length(cur_p); i++)
-      SET_STRING_ELT(parents_from, i, STRING_ELT(cur_p, i));
-    SET_STRING_ELT(parents_from, length(cur_p), STRING_ELT(arc, 1));
-
-    SET_VECTOR_ELT(temp, 0, parents_from);
-    if (children) {
-
-      /* remove "to" from the children of "from". */
-      cur_c = getListElement(cur_n, "children");
-      PROTECT(cur_c = string_delete(cur_c, toSTR, NULL));
-      SET_VECTOR_ELT(temp, 1, cur_c);
-      UNPROTECT(1);
-
-    }/*THEN*/
-
-    SET_VECTOR_ELT(nodes, 0, duplicate(temp));
-
-    /* remove "from" from the parents of "to". */
-    cur_n = getListElement(start, (char *) CHAR(toCHAR));
-    cur_p = getListElement(cur_n, "parents");
-
-    PROTECT(parents_to = allocVector(STRSXP, length(cur_p) - 1));
-
-    for (i = 0, k = 0; i < length(cur_p); i++)
-      if (strcmp(CHAR(STRING_ELT(cur_p, i)), (char *) CHAR(fromCHAR)) != 0)
-        SET_STRING_ELT(parents_to, k++, STRING_ELT(cur_p, i));
-
-    SET_VECTOR_ELT(temp, 0, parents_to);
-    if (children)
-      SET_VECTOR_ELT(temp, 1, getListElement(cur_n, "children"));
-    SET_VECTOR_ELT(nodes, 1, temp);
-
-    UNPROTECT(4);
-
-  }/*ELSE*/
-
-  /* save the fabricated nodes' structures in the return value. */
-  SET_VECTOR_ELT(fake, 0, nodes);
-  setAttrib(fake, R_NamesSymbol, name_nodes);
-
-  UNPROTECT(7);
-
-  return fake;
-
-}/*SCORE_DELTA_HELPER*/
-
-static double robust_score_difference(double old1, double old2, double new1,
+double robust_score_difference(double old1, double old2, double new1,
     double new2) {
 
 double delta = 0, new_sum = 0, old_sum = 0;
@@ -249,7 +77,7 @@ double delta = 0, new_sum = 0, old_sum = 0;
 
   /* catch: the difference between two -Inf scores must be -Inf and not NaN,
    * so that we can safely test it and reject the change; and if the old score
-   * is -Inf just look at the new score. */
+   * is -Inf, just look at the new score. */
   if (old_sum == R_NegInf)
     delta = (new_sum != R_NegInf) ? new_sum : R_NegInf;
 
@@ -258,22 +86,32 @@ double delta = 0, new_sum = 0, old_sum = 0;
 }/*ROBUST_SCORE_DIFFERENCE*/
 
 SEXP score_delta_decomposable(SEXP arc, SEXP network, SEXP data, SEXP score,
-    SEXP score_delta, SEXP reference_score, SEXP op, SEXP extra, int chld) {
+    SEXP reference_score, SEXP op, SEXP extra) {
 
-int *t = NULL;
+int *t = NULL, tail_node = 0, head_node = 0;
+const char *o = CHAR(STRING_ELT(op, 0));
 double diff = 0, *new = NULL, *old = NULL;
-SEXP delta, fake, new_score, try, to_update, reference_names;
+sparse_amat base = { 0 }, sam = { 0 };
+SEXP delta, new_score, try, to_update, reference_names, nodes, ends;
 
-  /* create the fake network with the updated structure. */
-  PROTECT(fake = score_delta_helper(network, arc, op, chld, FALSE));
-  /* find out which nodes to update from the fake structure. */
-  PROTECT(to_update = getAttrib(getListElement(fake, "nodes"), R_NamesSymbol));
+  /* the only affected node is the arc head. */
+  PROTECT(to_update = allocVector(STRSXP, 1));
+  SET_STRING_ELT(to_update, 0, STRING_ELT(arc, 1));
 
-  /* compute the updated scores with the fake newtork. */
-  PROTECT(new_score = allocVector(REALSXP, length(to_update)));
+  /* compute the updated score with the perturbed structure. */
+  PROTECT(new_score = allocVector(REALSXP, 1));
   new = REAL(new_score);
   memset(new, '\0', length(new_score) * sizeof(double));
-  c_per_node_score(fake, data, score, to_update, extra, FALSE, new);
+  /* build the perturbed structure from the parents of the base network. */
+  base = sparse_amat_from_SEXP(network, TRUE);
+  PROTECT(nodes = getAttrib(getListElement(network, "nodes"), R_NamesSymbol));
+  PROTECT(ends = match(nodes, arc, 0));
+  tail_node = INTEGER(ends)[0] - 1;
+  head_node = INTEGER(ends)[1] - 1;
+  sam = score_delta_sam_from_base(base, tail_node, head_node, o);
+  c_per_node_score(sam, data, score, to_update, extra, FALSE, new);
+  FreeSparseAMAT(sam);
+  FreeSparseAMAT(base);
   /* update the test counter. */
   test_counter += length(new_score);
 
@@ -283,10 +121,7 @@ SEXP delta, fake, new_score, try, to_update, reference_names;
   t = INTEGER(try);
   old = REAL(reference_score);
 
-  if (length(new_score) == 1)
-    diff = robust_score_difference(old[t[0] - 1], 0, new[0], 0);
-  else
-    diff = robust_score_difference(old[t[0] - 1], old[t[1] - 1], new[0], new[1]);
+  diff = robust_score_difference(old[t[0] - 1], 0, new[0], 0);
 
   /* build the return value. */
   PROTECT(delta = allocVector(VECSXP, 3));
@@ -295,20 +130,21 @@ SEXP delta, fake, new_score, try, to_update, reference_names;
   SET_VECTOR_ELT(delta, 2, new_score);
   setAttrib(delta, R_NamesSymbol, mkStringVec(3, "bool", "delta", "updates"));
 
-  UNPROTECT(6);
+  UNPROTECT(7);
 
   return delta;
 
 }/*SCORE_DELTA_DECOMPOSABLE*/
 
-SEXP score_delta_cs(SEXP arc, SEXP network, SEXP data, SEXP score,
-    SEXP score_delta, SEXP reference_score, SEXP op, SEXP extra) {
+/* non-decomposable score delta: Castelo-Siebes and marginal-uniform. */
+double score_delta_cs_core(SEXP arc, int tail_node, int head_node,
+    sparse_amat base, SEXP data, SEXP score, SEXP reference_score,
+    const char *o, SEXP extra, double *new) {
 
 int *t = NULL;
-const char *o = CHAR(STRING_ELT(op, 0));
-double retval = 0, *new = 0, *old = NULL, new_prior = 0, old_prior = 0;
-SEXP fake, prior, cs_prior, order, try, delta, new_score;
-SEXP fake_nodes, real_nodes, target, off_target, rev_arc, temp;
+double retval = 0, *old = NULL, new_prior = 0, old_prior = 0;
+sparse_amat sam = { 0 };
+SEXP prior, cs_prior, order, try, target, off_target;
 
   /* get the prior specification. */
   prior = getListElement(extra, "prior");
@@ -318,74 +154,83 @@ SEXP fake_nodes, real_nodes, target, off_target, rev_arc, temp;
   PROTECT(try = match(order, arc, 0));
   t = INTEGER(try);
 
-  /* create a fake network with the updated structure, including children. */
-  PROTECT(fake = score_delta_helper(network, arc, op, TRUE, TRUE));
-  /* find out which nodes to update from the fake structure. */
-  fake_nodes = getListElement(fake, "nodes");
   PROTECT(target = allocVector(STRSXP, 1));
   SET_STRING_ELT(target, 0, STRING_ELT(arc, 1));
   PROTECT(off_target = allocVector(STRSXP, 1));
   SET_STRING_ELT(off_target, 0, STRING_ELT(arc, 0));
   /* compute the one score component that needs recomputing. */
-  PROTECT(new_score = allocVector(REALSXP, 2));
-  new = REAL(new_score);
   memset(new, '\0', 2 * sizeof(double));
-  if (strcmp(o, "reverse") == 0)
-    c_per_node_score(fake, data, score, arc, extra, FALSE, new);
-  else
-    c_per_node_score(fake, data, score, target, extra, FALSE, new + 1);
+  sam = score_delta_sam_from_base(base, tail_node, head_node, o);
+  c_per_node_score(sam, data, score, target, extra, FALSE, new + 1);
   /* update the test counter. */
   test_counter++;
 
-  if ((t[0] < t[1]) || (strcmp(o, "reverse") == 0)) {
+  /* the graph prior reads the parents and children from sparse matrices. */
+  if (t[0] < t[1]) {
 
-    new_prior = graph_prior_prob(prior, target, cs_prior, fake_nodes, FALSE);
-    new_prior += graph_prior_prob(prior, off_target, cs_prior, fake_nodes, FALSE);
-    real_nodes = getListElement(network, "nodes");
-    old_prior = graph_prior_prob(prior, target, cs_prior, real_nodes, FALSE);
-    old_prior += graph_prior_prob(prior, off_target, cs_prior, real_nodes, FALSE);
+    new_prior = graph_prior_prob(prior, target, cs_prior, sam, FALSE);
+    new_prior += graph_prior_prob(prior, off_target, cs_prior, sam, FALSE);
+    old_prior = graph_prior_prob(prior, target, cs_prior, base, FALSE);
+    old_prior += graph_prior_prob(prior, off_target, cs_prior, base, FALSE);
 
   }/*THEN*/
 
   /* when trying to add a new arc, make sure the prior from the reference
-   * score does not cover the reverse arc. */
+   * score does not cover its reverse. */
   if (strcmp(o, "set") == 0) {
 
-    real_nodes = getListElement(network, "nodes");
+    if (has_arc(base, tail_node, head_node)) {
 
-    temp = getListElement(real_nodes, (char *)CHAR(STRING_ELT(off_target, 0)));
-    temp = getListElement(temp, "parents");
+      sparse_amat rev_sam = { 0 };
 
-    if (length(temp) > 0)
-      if (INT(match(temp, target, 0)) != 0) {
+      old_prior -= graph_prior_prob(prior, target, cs_prior, base, FALSE);
+      old_prior -= graph_prior_prob(prior, off_target, cs_prior, base, FALSE);
 
-      old_prior -= graph_prior_prob(prior, target, cs_prior, real_nodes, FALSE);
-      old_prior -= graph_prior_prob(prior, off_target, cs_prior, real_nodes, FALSE);
-
-      PROTECT(rev_arc = allocVector(STRSXP, 2));
-      SET_STRING_ELT(rev_arc, 0, STRING_ELT(arc, 1));
-      SET_STRING_ELT(rev_arc, 1, STRING_ELT(arc, 0));
-
-      PROTECT(real_nodes = score_delta_helper(network, rev_arc, mkString("drop"), TRUE, TRUE));
-      real_nodes = getListElement(real_nodes, "nodes");
-
-      old_prior += graph_prior_prob(prior, target, cs_prior, real_nodes, FALSE);
-      old_prior += graph_prior_prob(prior, off_target, cs_prior, real_nodes, FALSE);
-
-      UNPROTECT(2);
+      rev_sam = score_delta_sam_from_base(base, head_node, tail_node, "drop");
+      old_prior += graph_prior_prob(prior, target, cs_prior, rev_sam, FALSE);
+      old_prior += graph_prior_prob(prior, off_target, cs_prior, rev_sam, FALSE);
+      FreeSparseAMAT(rev_sam);
 
     }/*THEN*/
 
   }/*THEN*/
 
+  FreeSparseAMAT(sam);
 
+  /* the tail's score changes only through the graph prior. */
   old = REAL(reference_score);
-  if (strcmp(o, "reverse") != 0)
-     new[0] = old[t[0] - 1] - old_prior + new_prior;
-  else
-     new[0] -= - old_prior + new_prior;
+  new[0] = old[t[0] - 1] - old_prior + new_prior;
 
   retval = robust_score_difference(old[t[0] - 1], old[t[1] - 1], new[0], new[1]);
+
+  UNPROTECT(3);
+
+  return retval;
+
+}/*SCORE_DELTA_CS_CORE*/
+
+SEXP score_delta_cs(SEXP arc, SEXP network, SEXP data, SEXP score,
+    SEXP reference_score, SEXP op, SEXP extra) {
+
+const char *o = CHAR(STRING_ELT(op, 0));
+int tail_node = 0, head_node = 0;
+double retval = 0, *new = NULL;
+sparse_amat base = { 0 };
+SEXP nodes, ends, delta, new_score;
+
+  /* get the base parents and the new arc. */
+  base = sparse_amat_from_SEXP(network, TRUE);
+  PROTECT(nodes = getAttrib(getListElement(network, "nodes"), R_NamesSymbol));
+  PROTECT(ends = match(nodes, arc, 0));
+  tail_node = INTEGER(ends)[0] - 1;
+  head_node = INTEGER(ends)[1] - 1;
+
+  PROTECT(new_score = allocVector(REALSXP, 2));
+  new = REAL(new_score);
+  retval = score_delta_cs_core(arc, tail_node, head_node, base, data, score,
+             reference_score, o, extra, new);
+
+  FreeSparseAMAT(base);
 
   /* build the return value. */
   PROTECT(delta = allocVector(VECSXP, 3));
@@ -394,16 +239,20 @@ SEXP fake_nodes, real_nodes, target, off_target, rev_arc, temp;
   SET_VECTOR_ELT(delta, 2, new_score);
   setAttrib(delta, R_NamesSymbol, mkStringVec(3, "bool", "delta", "updates"));
 
-  UNPROTECT(6);
+  UNPROTECT(4);
 
   return delta;
 
 }/*SCORE_DELTA_CS*/
 
 SEXP score_delta_monolithic(SEXP arc, SEXP network, SEXP data, SEXP score,
-    SEXP score_delta, SEXP reference_score, SEXP op, SEXP extra) {
+    SEXP reference_score, SEXP op, SEXP extra) {
 
-  switch(score_to_enum(CHAR(STRING_ELT(score, 0)))) {
+SEXP gprior = getListElement(extra, "prior");
+gprior_e prior_label = gprior_to_enum(CHAR(STRING_ELT(gprior, 0)));
+score_e score_label = score_to_enum(CHAR(STRING_ELT(score, 0)));
+
+  switch(score_label) {
 
     case BDE:
     case BDS:
@@ -411,18 +260,17 @@ SEXP score_delta_monolithic(SEXP arc, SEXP network, SEXP data, SEXP score,
     case MBDE:
     case BGE:
 
-      switch(gprior_to_enum(CHAR(STRING_ELT(getListElement(extra, "prior"), 0)))) {
+      switch(prior_label) {
 
         case CS:
         case MU:
-          return score_delta_cs(arc, network, data, score, score_delta,
-                   reference_score, op, extra);
+          return score_delta_cs(arc, network, data, score, reference_score,
+                   op, extra);
 
         default:
-          error("uknown prior in monolithic score function.");
+          error("unknown prior in monolithic score function.");
 
       }/*SWITCH*/
-
 
     default:
       error("unknown monolithic score function.");
@@ -434,17 +282,17 @@ SEXP score_delta_monolithic(SEXP arc, SEXP network, SEXP data, SEXP score,
 }/*SCORE_DELTA_MONOLITHIC*/
 
 SEXP score_delta(SEXP arc, SEXP network, SEXP data, SEXP score,
-    SEXP score_delta, SEXP reference_score, SEXP op, SEXP extra, SEXP decomposable) {
+    SEXP reference_score, SEXP op, SEXP extra, SEXP decomposable) {
 
   if (isTRUE(decomposable)) {
 
-    return score_delta_decomposable(arc, network, data, score, score_delta,
-             reference_score, op, extra, FALSE);
+    return score_delta_decomposable(arc, network, data, score,
+             reference_score, op, extra);
 
   }/*THEN*/
   else {
 
-    return score_delta_monolithic(arc, network, data, score, score_delta,
+    return score_delta_monolithic(arc, network, data, score,
              reference_score, op, extra);
 
   }/*ELSE*/

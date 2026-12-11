@@ -9,7 +9,7 @@ SEXP connected_components(SEXP x, SEXP debug) {
 
 int nnodes = 0, ncomponents = 0;
 int **buffer = NULL, *buflen = NULL;
-char **labels = NULL;
+const char **labels = NULL;
 SEXP arcs, nodes, amat, temp, components;
 
   /* extract the relevant information from the network. */
@@ -18,22 +18,23 @@ SEXP arcs, nodes, amat, temp, components;
   PROTECT(nodes = getAttrib(nodes, R_NamesSymbol));
   nnodes = length(nodes);
 
-  /* contruct the adjacency matrix. */
+  /* construct the adjacency matrix. */
   PROTECT(amat = arcs2amat(arcs, nodes));
 
   /* buffer to store the connected components. */
-  buffer = Calloc1D(nnodes, sizeof(int **));
+  buffer = Calloc1D(nnodes, sizeof(int *));
   buflen = Calloc1D(nnodes, sizeof(int));
-  /* dereference the node labels. */
+
+  /* extract the node labels. */
   labels = Calloc1D(nnodes, sizeof(char *));
   for (int i = 0; i < nnodes; i++)
-    labels[i] = (char *) CHAR(STRING_ELT(nodes, i));
+    labels[i] = CHAR(STRING_ELT(nodes, i));
 
   /* identify the connected components. */
   ncomponents = ug_connected_components(INTEGER(amat), labels, nnodes, buffer,
                   buflen, isTRUE(debug));
 
-  /* return the components and the respective sets of node labels. */
+  /* return the connected components as sets of node labels. */
   PROTECT(components = allocVector(VECSXP, ncomponents));
 
   for (int i = 0; i < ncomponents; i++) {

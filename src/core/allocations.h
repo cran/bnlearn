@@ -12,18 +12,18 @@ void BN_Free3D(void ***p, size_t R, size_t C);
 
 #define Free1D(p) \
   do { \
-    BN_Free1D((void *)p); \
-    p = NULL; \
+    BN_Free1D((void *)(p)); \
+    (p) = NULL; \
   } while (0)
 #define Free2D(p, R) \
   do { \
-    BN_Free2D((void **)p, R); \
-    p = NULL; \
+    BN_Free2D((void **)(p), (R)); \
+    (p) = NULL; \
   } while (0)
 #define Free3D(p, R, C) \
   do { \
-    BN_Free3D((void ***)p, R, C); \
-    p = NULL; \
+    BN_Free3D((void ***)(p), (R), (C)); \
+    (p) = NULL; \
   } while (0)
 
 #endif

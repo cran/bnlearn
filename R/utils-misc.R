@@ -1,17 +1,15 @@
-# this is to keep the old S3 behaviour inside the NAMESPACE.
-is = function(x, class) {
+# always use plain double quotes.
+sQuote = function(x) {
 
-  if (identical(class, "double"))
-    is.double(x)
-  else if ("double" %in% class)
-    any(class(x) %in% class) || is.double(x)
-  else
-    any(class(x) %in% class)
+  paste(paste0('"', x, '"'), collapse = ", ")
 
-}#IS
+}#SQUOTE
 
-# get all the subsets of a given size, even if either the initial set
-# or the subset are empty (i.e. of size zero).
+# match any of the classes against the class attribute; unlike inherits(), it
+# does not load the packages that define S4 classes.
+is = function(x, class) any(class(x) %in% class)
+
+# get all the subsets of a given size.
 subsets = function(elems, size) {
 
   # allow empty subsets (i.e. subsets of empty sets).
@@ -34,12 +32,8 @@ smaller = function(a, b) {
 
 }#SMALLER
 
-# count true elements in a logical vector.
-how.many = function(x) {
-
-  length(which(x))
-
-}#HOW.MANY
+# count the true elements in a logical vector (NAs propagate).
+how.many = sum
 
 # build an array containing the configurations of the variables.
 configurations = function(data, factor = TRUE, all = TRUE) {
@@ -51,62 +45,23 @@ configurations = function(data, factor = TRUE, all = TRUE) {
 
 }#CONFIGURATIONS
 
-.table = function(x, with.missing = FALSE) {
-
-  .Call(call_minimal_table,
-        x = x,
-        missing = with.missing);
-
-}#.TABLE
-
-# explode an unevaluated expression into a character vector.
-explode = function(x) {
-
-  if (is.list(x))
-    return(names(x))
-  else if (identical(x, TRUE))
-    return(character(0))
-  else
-    l = as.list(x)
-
-  repeat {
-
-    if (!any(sapply(l, is.recursive)))
-      break
-    else
-      l = unlist(lapply(l, as.list))
-
-  }#REPEAT
-
-  return(sapply(l, as.character))
-
-}#EXPLODE
-
-# normalize a conditional probability table.
-normalize.cpt = function(x) {
-
-  .Call(call_normalize_cpt,
-        cpt = x)
-
-}#NORMALIZE.CPT
-
-# negated inclusion operator.
-`%!in%` = function(x, table) {
-
-  match(x, table, nomatch = 0L) == 0L
-
-}#%!IN%
+# negated inclusion operator, in base R from 4.6.0.
+if (!exists("%notin%", envir = baseenv()))
+  `%notin%` = function(x, table) match(x, table, nomatch = 0L) == 0L
 
 # remove extraneous attributes.
 noattr = function(x, ok) {
 
-  if (missing(ok))
-    if (is.matrix(x))
+  if (missing(ok)) {
+
+    if (!is.null(attr(x, "dim")))
       ok = c("dim", "dimnames")
     else if (is.factor(x))
       ok = c("class", "levels")
     else
       ok = character(0)
+
+  }#THEN
 
   x.attr = attributes(x)
   attributes(x) = x.attr[names(x.attr) %in% ok]
@@ -115,15 +70,16 @@ noattr = function(x, ok) {
 
 }#NOATTR
 
-# reset the attributes of a CPT (with dimnames is complicated)
+# remove the names from the dimensions of a CPT, and the dimension name from
+# marginal tables; setting the dimensions drops the dimnames, so restore them.
 cptattr = function(cpt) {
 
+  dnn = dimnames(cpt)
   # marginal tables have no dimension names (and a single dimension).
   if (length(dim(cpt)) == 1)
-    dnn = noattr(dimnames(cpt))
-  else
-    dnn = dimnames(cpt)
-  dim(cpt) = noattr(dim(cpt))
+    dnn = unname(dnn)
+
+  dim(cpt) = unname(dim(cpt))
   dimnames(cpt) = dnn
 
   return(cpt)
@@ -179,6 +135,15 @@ cgsd = function(x, configs = NULL, p = 1L) {
     fitted(x)
 
 }#.FITTED
+
+# standard deviation of the residuals, computed as in the rest of bnlearn.
+.sigma = function(x) {
+
+  resid = .residuals(x)
+
+  return(cgsd(resid[!is.na(resid)], p = length(.coefficients(x))))
+
+}#.SIGMA
 
 # subset an n-dimensional matrix in a programmatic way.
 ndsubset = function(x, indices) {
@@ -241,11 +206,12 @@ robust.score.difference = function(new, old) {
 
 }#ROBUST.SCORE.DIFFERENCE
 
-# center and standardize a vector, even when all elements are equal.
+# centre and standardize a vector, even when all elements are equal.
 .scale = function(x) {
 
-  centered = x - mean(x, na.rm = TRUE)
-  sd = cgsd(x)
+  centered = x - mean(x)
+  sd = cgsd(centered)
+
   if (sd == 0)
     return(centered)
   else

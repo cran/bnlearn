@@ -3,8 +3,8 @@
 predict.backend = function(fitted, node, data, cluster = NULL, method,
     extra.args, prob = FALSE, debug = FALSE) {
 
-  # individual incomplete observations are imputed independently of each other,
-  # so they can be processed in parallel.
+  # individual incomplete observations are predicted independently of each
+  # other, so they can be processed in parallel.
   if (!is.null(cluster))
     splits = parallel::clusterSplit(cluster, seq(nrow(data)))
   else
@@ -70,8 +70,7 @@ predict.backend = function(fitted, node, data, cluster = NULL, method,
 
 }#PREDICT.BACKEND
 
-# predicted values from the parents of a node; the underlying C code handles
-# discrete, Gaussian, conditional Gaussian and zero-inflated nodes.
+# predict from the parents of a node.
 parents.prediction = function(node, fitted, data, extra.args, prob = FALSE,
     debug = FALSE) {
 
@@ -87,7 +86,7 @@ parents.prediction = function(node, fitted, data, extra.args, prob = FALSE,
 
 }#PARENTS.PREDICTION
 
-# Naive Bayes and Tree-Augmented naive Bayes classifiers for discrete networks.
+# Naive Bayes and TAN classifiers for discrete networks.
 naive.classifier = function(training, fitted, prior, data, prob = FALSE,
     debug = FALSE) {
 
@@ -104,14 +103,12 @@ naive.classifier = function(training, fitted, prior, data, prob = FALSE,
 
 }#NAIVE.CLASSIFIER
 
-# predict a node from an incomplete set of predictors by imputing it while
-# averaging over the unobserved predictors, using the given imputation backend;
-# the backend also returns the prediction probabilities, if requested.
+# predict a node from an incomplete set of predictors.
 predict.by.imputing = function(node, fitted, data, extra.args, impute.fun,
     prob = FALSE, debug = FALSE) {
 
   # if the predictors include the target variable, erase its values; otherwise
-  # introduce it as a column of NAs (a factor for discrete targets) to be imputed.
+  # introduce it as a column of NAs to be imputed.
   if (node %in% names(data))
     data[, node][] = NA
   else {
@@ -127,7 +124,7 @@ predict.by.imputing = function(node, fitted, data, extra.args, impute.fun,
               restrict.from = extra.args$from, restrict.to = node, prob = prob,
               debug = debug)
 
-  # subsetting drops attributes: carry over the posterior probabilities.
+  # attach the posterior probabilities.
   predicted = imputed[, node]
   if (prob)
     attr(predicted, "prob") = attr(imputed, "prob")
@@ -164,7 +161,7 @@ likelihood.weighting.prediction = function(node, fitted, data, extra.args,
 
 # prediction using exact inference in discrete networks.
 exact.discrete.prediction = function(node, fitted, data, extra.args,
-    restrict.from = NULL, restrict.to = NULL, prob = FALSE, debug = FALSE) {
+    prob = FALSE, debug = FALSE) {
 
   complete.nodes = attr(data, "metadata")$complete.nodes
   complete.predictors = complete.nodes[extra.args$from]
@@ -176,7 +173,6 @@ exact.discrete.prediction = function(node, fitted, data, extra.args,
              extra.args = extra.args, impute.fun = impute.backend.exact,
              prob = prob, debug = debug))
 
-  # check whether gRain is loaded.
   check.and.load.package("gRain")
 
   jtree = from.bn.fit.to.grain(fitted, compile = FALSE)
@@ -230,8 +226,7 @@ exact.discrete.prediction = function(node, fitted, data, extra.args,
 
 }#EXACT.DISCRETE.PREDICTION
 
-# prediction using exact inference to create a conditional probability table
-# to predict from.
+# prediction using exact discrete inference.
 targeted.exact.discrete.prediction = function(jtree, node, data, from,
     prob = FALSE, debug = FALSE) {
 

@@ -1,12 +1,12 @@
 
-# simple nonparametric bootstrap implementation for structure learning.
+# nonparametric bootstrap for structure learning.
 bootstrap.backend = function(data, statistic, R, m, algorithm,
     algorithm.args = list(), statistic.args = list(), cluster = NULL,
-    debug = FALSE) {
+    shuffle = TRUE, debug = FALSE) {
 
-  # individual boostrap estimate after structure learning.
+  # individual bootstrap estimate after structure learning.
   bootstrap.replicate = function(r, data, m, algorithm, algorithm.args,
-      statistic, statistic.args, debug) {
+      statistic, statistic.args, shuffle, debug) {
 
     if (debug) {
 
@@ -17,23 +17,24 @@ bootstrap.backend = function(data, statistic, R, m, algorithm,
 
     # generate the r-th bootstrap sample by resampling with replacement.
     resampling = sample(nrow(data), m, replace = TRUE)
+    # shuffle the variables in the data as well.
+    if (shuffle)
+      shuffling = sample(ncol(data), ncol(data))
+    else
+      shuffling = TRUE
 
     # user-provided lists of manipulated observations for the mbde score must
     # be remapped to match the bootstrap sample.
     if (!is.null(algorithm.args$score) && (algorithm.args$score == "mbde") &&
           !is.null(algorithm.args$exp)) {
 
-      algorithm.args$exp = lapply(algorithm.args$exp, function(x) {
-
-        x = match(x, resampling)
-        x = x[!is.na(x)]
-
-      })
+      algorithm.args$exp = lapply(algorithm.args$exp,
+                             function(x) which(resampling %in% x))
 
     }#THEN
 
     # generate the bootstrap sample.
-    replicate = data[resampling, , drop = FALSE]
+    replicate = data[resampling, shuffling, drop = FALSE]
 
     if (debug)
       cat("* learning bayesian network structure.\n")
@@ -48,9 +49,7 @@ bootstrap.backend = function(data, statistic, R, m, algorithm,
 
     }#THEN
 
-    # apply the user-defined function to the newly-learned bayesian network;
-    # the bayesian network is passed as the first argument hoping it will end
-    # at the right place thanks to the positional matching.
+    # apply the user-defined function to the newly-learned bayesian network.
     estimate = do.call(statistic, c(list(bn), statistic.args))
 
     if (debug) {
@@ -69,7 +68,8 @@ bootstrap.backend = function(data, statistic, R, m, algorithm,
     estimates = parallel::parLapplyLB(cluster, seq(R), bootstrap.replicate,
                   data = data, m = m, algorithm = algorithm,
                   algorithm.args = algorithm.args, statistic = statistic,
-                  statistic.args = statistic.args, debug = debug)
+                  statistic.args = statistic.args, shuffle = shuffle,
+                  debug = debug)
 
   }#THEN
   else {
@@ -77,7 +77,7 @@ bootstrap.backend = function(data, statistic, R, m, algorithm,
     estimates = lapply(seq(R), bootstrap.replicate, data = data, m = m,
                   algorithm = algorithm, algorithm.args = algorithm.args,
                   statistic = statistic, statistic.args = statistic.args,
-                  debug = debug)
+                  shuffle = shuffle, debug = debug)
 
   }#ELSE
 

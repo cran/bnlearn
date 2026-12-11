@@ -1,4 +1,5 @@
 #include "../include/rcore.h"
+#include "../core/allocations.h"
 #include "../core/covariance.matrix.h"
 #include "../core/data.table.h"
 #include "../core/moments.h"
@@ -7,8 +8,9 @@
 #include "../minimal/data.frame.h"
 #include "scores.h"
 
-double wpost(double *xx, int data_ncols, int nobs, double alpha_mu, double *nu,
-    double alpha_w) {
+/* BGe marginal likelihood of a root node. */
+static double wpost(double *xx, int data_ncols, int nobs, double alpha_mu,
+    double *nu, double alpha_w) {
 
 double r = 0, t = 0, xm = 0, xsse = 0;
 long double logprob = 0;
@@ -18,7 +20,7 @@ long double logprob = 0;
 
   /* Gamma_l ratio in the second term. */
   logprob += lgammafn(0.5 * (nobs + alpha_w - data_ncols + 1)) -
-             lgammafn(0.5 * (alpha_w - data_ncols+ 1));
+             lgammafn(0.5 * (alpha_w - data_ncols + 1));
 
   /* leftover from the second term. */
   logprob -= 0.5 * nobs * log(M_PI);
@@ -31,7 +33,8 @@ long double logprob = 0;
   xm = c_mean(xx, nobs);
   xsse = c_sse(xx, xm, nobs);
 
-  r = t + xsse + (nobs * alpha_mu) / (nobs + alpha_mu) * (xm - *nu) * (xm - *nu);
+  r = t + xsse +
+        (nobs * alpha_mu) / (nobs + alpha_mu) * (xm - *nu) * (xm - *nu);
 
   logprob -= 0.5 * (nobs + alpha_w - data_ncols + 1) * log(r);
 
@@ -39,10 +42,11 @@ long double logprob = 0;
 
 }/*WPOST*/
 
-double cwpost(double *xx, SEXP z, int data_ncols, int nobs, double alpha_mu,
-    double *nu, double alpha_w) {
+/* BGe marginal likelihood of a node given its parents. */
+static double cwpost(double *xx, double **parents, int p, int data_ncols,
+    int nobs, double alpha_mu, double *nu, double alpha_w) {
 
-int i = 0, j = 0, p = length(z);
+int i = 0, j = 0;
 double t = 0;
 long double logprob = 0;
 tabular dtx = { 0 };
@@ -64,9 +68,11 @@ covariance R = { 0 }, Rtilde = { 0 };
   logprob += 0.5 * (alpha_w - data_ncols + p + 1) * (p + 1) * log(t) -
              0.5 * (alpha_w - data_ncols + p) * (p) * log(t);
 
-  /* third term, ratio of the determinants of the posterior R matrices. */
-  dtx = tabular_from_SEXP(z, 0, 1);
+  /* third term: the ratio of the determinants of the posterior R matrices. */
+  dtx = empty_tabular(nobs, 0, p + 1);
   dtx.ccol[0] = xx;
+  for (i = 0; i < p; i++)
+    dtx.ccol[i + 1] = parents[i];
   tabular_cache_means(&dtx, 0);
   R = new_covariance(dtx.m.ncols, FALSE);
   Rtilde = new_covariance(dtx.m.ncols - 1, FALSE);
@@ -82,12 +88,9 @@ covariance R = { 0 }, Rtilde = { 0 };
 
   /* add the outer product of the difference in observed and prior means. */
   for (i = 0; i < R.dim; i++)
-    for (j = 0; j < R.dim; j++) {
-
+    for (j = 0; j < R.dim; j++)
       R.mat[CMC(i, j, R.dim)] += (nobs * alpha_mu) / (nobs + alpha_mu) *
-                                  (dtx.mean[i] - nu[i]) * (dtx.mean[j] - nu[j]);
-
-  }/*FOR*/
+        (dtx.mean[i] - nu[i]) * (dtx.mean[j] - nu[j]);
 
   /* subset the rescaled covariance matrix to include only the parents. */
   covariance_drop_variable(&R, &Rtilde, 0);
@@ -106,40 +109,54 @@ covariance R = { 0 }, Rtilde = { 0 };
 
 }/*CWPOST*/
 
-double wishart_node(SEXP target, SEXP x, SEXP data, SEXP iss_mu, SEXP nu,
-    SEXP iss_w, SEXP prior, SEXP beta, bool debugging) {
+/* BGe score of a node, including the graph prior. */
+double wishart_node(SEXP target, sparse_amat sam, tabular dt, SEXP iss_mu,
+    SEXP nu, SEXP iss_w, SEXP prior, SEXP beta, bool debugging) {
 
-int nobs = length(VECTOR_ELT(data, 0)), ncols = length(data);
-char *t = (char *)CHAR(STRING_ELT(target, 0));
-double prob = 0, prior_prob = 0;
-SEXP nodes, node_t, parents, parent_vars, data_t, nu_subset;
+int i = 0, node = 0, npar = 0, it = 0, ncols = dt.m.ncols, nobs = dt.m.nobs;
+const char *t = CHAR(STRING_ELT(target, 0));
+double prob = 0, prior_prob = 0, **par_cols = NULL;
+SEXP parents, nu_subset;
 
-  /* get the node cached information. */
-  nodes = getListElement(x, "nodes");
-  node_t = getListElement(nodes, t);
-  /* get the parents of the node. */
-  parents = getListElement(node_t, "parents");
-  /* extract the node's column from the data frame. */
-  PROTECT(data_t = c_dataframe_column(data, target, TRUE, FALSE));
+  /* get the labels of the parents, to index the prior mean vector. */
+  it = sparse_amat_node(sam, t);
+  npar = sam.rowptr[it + 1] - sam.rowptr[it];
+  PROTECT(parents = allocVector(STRSXP, npar));
+  for (i = 0; i < npar; i++)
+    SET_STRING_ELT(parents, i,
+      mkChar(sam.labels[sam.colidx[sam.rowptr[it] + i]]));
+
+  /* locate the node's (continuous) column in the tabular data. */
+  node = dt.map[tabular_column(dt, t)];
+
   /* compute the prior probability component for the node. */
-  prior_prob = graph_prior_prob(prior, target, beta, nodes, debugging);
+  prior_prob = graph_prior_prob(prior, target, beta, sam, debugging);
+
   /* extract the elements of the prior mean vector. */
   PROTECT(nu_subset = subset_by_name(nu, 2, target, parents));
 
-  if (length(parents) == 0) {
+  if (npar == 0) {
 
-    prob = wpost(REAL(data_t), ncols, nobs, NUM(iss_mu), REAL(nu_subset),
+    prob = wpost(dt.ccol[node], ncols, nobs, NUM(iss_mu), REAL(nu_subset),
              NUM(iss_w));
 
   }/*THEN*/
   else {
 
-    PROTECT(parent_vars = c_dataframe_column(data, parents, FALSE, FALSE));
+    /* gather the parents' columns. */
+    par_cols = Calloc1D(npar, sizeof(double *));
+    for (i = 0; i < npar; i++) {
+
+      int pc = dt.map[tabular_column(dt, CHAR(STRING_ELT(parents, i)))];
+      par_cols[i] = dt.ccol[pc];
+
+    }/*FOR*/
+
     /* compute the marginal likelihood. */
-    prob = cwpost(REAL(data_t), parent_vars, ncols, nobs, NUM(iss_mu),
+    prob = cwpost(dt.ccol[node], par_cols, npar, ncols, nobs, NUM(iss_mu),
              REAL(nu_subset), NUM(iss_w));
 
-    UNPROTECT(1);
+    Free1D(par_cols);
 
   }/*ELSE*/
 
@@ -150,7 +167,7 @@ SEXP nodes, node_t, parents, parent_vars, data_t, nu_subset;
 
   }/*THEN*/
 
-  /* add the (log)prior to the marginal (log)likelihood to get the (log)posterior. */
+  /* add the log-prior to the log-likelihood to get the log-posterior. */
   prob += prior_prob;
 
   UNPROTECT(2);

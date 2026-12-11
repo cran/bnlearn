@@ -23,7 +23,7 @@ bn.fit.assignment.backend = function(x, name, value) {
       coef = .coefficients(value)
       resid = .residuals(value)
       fitted = .fitted(value)
-      sd = cgsd(resid[!is.na(resid)], p = length(coef))
+      sd = .sigma(value)
 
       # zap small values in low-order regressions to match fast.lm().
       if ((length(coef) <= 3) && isTRUE(all.equal(sd, 0))) {
@@ -36,7 +36,7 @@ bn.fit.assignment.backend = function(x, name, value) {
 
       value = list(coef = coef, resid = resid, fitted = fitted, sd = sd)
       # if the intercept is not there, set it to zero.
-      if ("(Intercept)" %!in% names(value$coef))
+      if ("(Intercept)" %notin% names(value$coef))
         value$coef = c("(Intercept)" = 0, value$coef)
 
     }#THEN
@@ -79,7 +79,7 @@ bn.fit.assignment.backend = function(x, name, value) {
     # check the consistency of the new conditional distribution.
     value = check.cgnode.rvalue(value, node = name)
     # sanity check the new object by comparing it to the old one.
-    check.rvalue.vs.cgnode(value, to.replace)
+    value = check.rvalue.vs.cgnode(value, to.replace)
 
     # replace the regression coefficients, keeping the names and the ordering.
     if (is.null(names(value$coef)))

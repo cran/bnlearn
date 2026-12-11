@@ -3,7 +3,8 @@
 #include "../minimal/common.h"
 #include "fitted.h"
 
-/* create a fitted_bn data structure from a SEXP, copying as little as possible. */
+/* create a fitted_bn data structure from a SEXP, copying as little as
+ * possible. */
 fitted_bn fitted_network_from_SEXP(SEXP fitted) {
 
 fitted_net_e type = fitted_net_to_enum(fitted);
@@ -11,7 +12,7 @@ fitted_bn bn;
 SEXP temp, nodes_in_fitted_bn, cur_node, parents;
 
   /* find out the type and the size of the network, and allocate its
-   * components (node types and labels, local distributions. */
+   * components (node types and labels, local distributions). */
   bn.type = type;
   bn.nnodes = length(fitted);
   bn.node_types = Calloc1D(bn.nnodes, sizeof(fitted_node_e));
@@ -51,7 +52,7 @@ SEXP temp, nodes_in_fitted_bn, cur_node, parents;
       /* the labels of the factor levels. */
       bn.ldists[i].d.levels = Calloc1D(bn.ldists[i].d.dims[0], sizeof(char *));
       temp = getListElement(cur_node, "prob");
-      temp = getAttrib(temp, R_DimNamesSymbol);;
+      temp = getAttrib(temp, R_DimNamesSymbol);
       temp = VECTOR_ELT(temp, 0);
       for (int j = 0; j < bn.ldists[i].d.dims[0]; j++)
         bn.ldists[i].d.levels[j] = (char *) CHAR(STRING_ELT(temp, j));
@@ -74,12 +75,14 @@ SEXP temp, nodes_in_fitted_bn, cur_node, parents;
       bn.ldists[i].cg.ndparents = length(temp);
       bn.ldists[i].cg.dparents = Calloc1D(length(temp), sizeof(int));
       for (int j = 0; j < length(temp); j++)
-        bn.ldists[i].cg.dparents[j] = bn.ldists[i].parents[INTEGER(temp)[j] - 1];
+        bn.ldists[i].cg.dparents[j] =
+          bn.ldists[i].parents[INTEGER(temp)[j] - 1];
       temp = getListElement(cur_node, "gparents");
       bn.ldists[i].cg.ngparents = length(temp);
       bn.ldists[i].cg.gparents = Calloc1D(length(temp), sizeof(int));
       for (int j = 0; j < length(temp); j++)
-        bn.ldists[i].cg.gparents[j] = bn.ldists[i].parents[INTEGER(temp)[j] - 1];
+        bn.ldists[i].cg.gparents[j] =
+          bn.ldists[i].parents[INTEGER(temp)[j] - 1];
       temp = getListElement(cur_node, "coefficients");
       bn.ldists[i].cg.ncoefs = INTEGER(getAttrib(temp, R_DimSymbol))[0];
       bn.ldists[i].cg.nconfigs = INTEGER(getAttrib(temp, R_DimSymbol))[1];
@@ -142,11 +145,15 @@ int parconfigs = 0;
       Rprintf("conditional Gaussian network: ");
       break;
 
+    case ZINET:
+      Rprintf("zero-inflated network: ");
+      break;
+
     case ENONET:
     default:
       Rprintf("unknown network type: ");
 
-  }/*SWTICH*/
+  }/*SWITCH*/
 
   Rprintf("%d nodes.\n", bn.nnodes);
 
@@ -179,7 +186,7 @@ int parconfigs = 0;
         }/*ELSE*/
 
         Rprintf("         CPT: ");
-        for (int j = 0; j < MIN(bn.ldists[i].d.dims[0] * parconfigs, 5); j++)
+        for (int j = 0; j < imin2(bn.ldists[i].d.dims[0] * parconfigs, 5); j++)
           Rprintf("%g ", bn.ldists[i].d.cpt[j]);
         Rprintf("\n");
 
@@ -188,7 +195,7 @@ int parconfigs = 0;
       case GNODE:
         Rprintf(" [G ]: %d parents.\n", bn.ldists[i].nparents);
         Rprintf("         COEFS: ");
-        for (int j = 0; j < MIN(bn.ldists[i].g.ncoefs, 5); j++)
+        for (int j = 0; j < imin2(bn.ldists[i].g.ncoefs, 5); j++)
           Rprintf("%g ", bn.ldists[i].g.coefs[j]);
         Rprintf("SD: %g\n", bn.ldists[i].g.sd);
         break;
@@ -198,18 +205,41 @@ int parconfigs = 0;
             bn.ldists[i].nparents, bn.ldists[i].cg.ncoefs,
             bn.ldists[i].cg.nconfigs);
         Rprintf("         COEFS: ");
-        for (int j = 0; j < MIN(bn.ldists[i].cg.ncoefs, 5); j++)
+        for (int j = 0; j < imin2(bn.ldists[i].cg.ncoefs, 5); j++)
           Rprintf("%g ", bn.ldists[i].cg.coefs[j]);
         Rprintf("\n         SD: ");
-        for (int j = 0; j < MIN(bn.ldists[i].cg.nconfigs, 5); j++)
+        for (int j = 0; j < imin2(bn.ldists[i].cg.nconfigs, 5); j++)
           Rprintf("%g ", bn.ldists[i].cg.sd[j]);
+        Rprintf("\n");
+        break;
+
+      case ZIHPNODE:
+        Rprintf(" [ZIHP]: %d parents.\n", bn.ldists[i].nparents);
+        Rprintf("         INFLATION: ");
+        for (int j = 0; j < imin2(bn.ldists[i].zihp.ncoefs, 5); j++)
+          Rprintf("%g ", bn.ldists[i].zihp.inflation[j]);
+        Rprintf("\n         INTENSITY: ");
+        for (int j = 0; j < imin2(bn.ldists[i].zihp.ncoefs, 5); j++)
+          Rprintf("%g ", bn.ldists[i].zihp.intensity[j]);
+        Rprintf("DISPERSION: %g\n", bn.ldists[i].zihp.dispersion);
+        break;
+
+      case ZINBNODE:
+        Rprintf(" [ZINB]: %d parents.\n", bn.ldists[i].nparents);
+        Rprintf("         INFLATION: ");
+        for (int j = 0; j < imin2(bn.ldists[i].zinb.ncoefs, 5); j++)
+          Rprintf("%g ", bn.ldists[i].zinb.inflation[j]);
+        Rprintf("\n         PRSUCC: ");
+        for (int j = 0; j < imin2(bn.ldists[i].zinb.ncoefs, 5); j++)
+          Rprintf("%g ", bn.ldists[i].zinb.prsucc[j]);
+        Rprintf("FAILURES: %g\n", bn.ldists[i].zinb.failures);
         break;
 
       case ENOFIT:
       default:
         break;
 
-    }/*SWTICH*/
+    }/*SWITCH*/
 
   }/*FOR*/
 
@@ -234,7 +264,7 @@ void FreeFittedBN(fitted_bn bn) {
 
     }/*THEN*/
 
-  }/*THEN*/
+  }/*FOR*/
   Free1D(bn.node_types);
   Free1D(bn.ldists);
   Free1D(bn.labels);

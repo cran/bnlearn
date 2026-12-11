@@ -3,9 +3,10 @@
 #include "../../core/sort.h"
 #include "../../include/globals.h"
 #include "../../include/graph.h"
-#include "../../math/linear.algebra.h"
 #include "../../minimal/data.frame.h"
 
+/* average networks by adding arcs from the strongest, skipping those that
+ * create cycles. */
 SEXP smart_network_averaging(SEXP arcs, SEXP nodes, SEXP weights) {
 
 int k = 0, from = 0, to = 0, nrow = length(arcs) / 2, dims = length(nodes);
@@ -36,18 +37,19 @@ SEXP weights2, amat, try, acyclic;
   path = Calloc1D(dims, sizeof(int));
   scratch = Calloc1D(dims, sizeof(int));
 
-  /* iterate over the arcs in reverse order wrt their strength coefficients. */
-  for (k = 0; k < nrow; k++) {
+  /* go from the strongest to the weakest arc, to drop the weakest. */
+  for (k = nrow - 1; k >= 0; k--) {
 
     from = coords[poset[k]] - 1;
     to = coords[poset[k] + nrow] - 1;
 
     /* add an arc only if it does not introduce cycles. */
-    if (!c_has_path(to, from, a, dims, nodes, FALSE, TRUE, path, scratch, FALSE))
+    if (!c_has_path(to, from, a, dims, nodes, FALSE, TRUE, path, scratch,
+          FALSE))
       a[CMC(from, to, dims)] = 1;
     else
       warning("arc %s -> %s would introduce cycles in the graph, ignoring.",
-        NODE(from), NODE(to));
+        LABEL(nodes, from), LABEL(nodes, to));
 
   }/*FOR*/
 
@@ -66,7 +68,7 @@ SEXP weights2, amat, try, acyclic;
 
 /* mean strength for p-values and score deltas. */
 static void mean_strength_overall(SEXP *mean_df, SEXP strength, SEXP nodes,
-  int nrow, int nstr, SEXP ref_hash, double *w) {
+    int nrow, int nstr, SEXP ref_hash, double *w) {
 
 int i = 0, j = 0, *t = NULL;
 double *mstr = NULL, *cur_strength = NULL;
@@ -86,7 +88,7 @@ SEXP mean_str, cur, cur_hash, try;
     /* get the strength values from the bn.strength object. */
     cur_strength = REAL(VECTOR_ELT(cur, 2));
     /* get the arc IDs to use to correctly match strengths. */
-    PROTECT(cur_hash = arc_hash(cur, nodes, FALSE, FALSE));
+    PROTECT(cur_hash = arcs2coords(cur, nodes, FALSE));
 
     /* match the current arc IDs to the reference arc IDs. */
     PROTECT(try = match(ref_hash, cur_hash, 0));
@@ -112,13 +114,14 @@ SEXP mean_str, cur, cur_hash, try;
 
 /* mean strength for bootstrap probabilities. */
 static void mean_strength_direction(SEXP *mean_df, SEXP strength, SEXP nodes,
-  int nrow, int nstr, SEXP ref_hash, double *w) {
+    int nrow, int nstr, SEXP ref_hash, double *w) {
 
-int i = 0, j = 0, *t = NULL, nnodes = length(nodes);
+int i = 0, j = 0, *t = NULL, *row = NULL, *fm = NULL, *tm = NULL;
+int nnodes = length(nodes);
 double *mstr = NULL, *mdir = NULL, *cur_strength = NULL, *cur_dir = NULL;
 double fwd = 0, bkwd = 0, sumd = 0;
 long double cumw = 0;
-SEXP mean_str, mean_dir, cur, cur_hash, try;
+SEXP mean_str, mean_dir, cur, cur_hash, try, ref, from, to;
 
   /* allocate vectors for strength and direction. */
   PROTECT(mean_str = allocVector(REALSXP, nrow));
@@ -138,7 +141,7 @@ SEXP mean_str, mean_dir, cur, cur_hash, try;
     cur_strength = REAL(VECTOR_ELT(cur, 2));
     cur_dir = REAL(VECTOR_ELT(cur, 3));
     /* get the arc IDs to use to correctly match strengths. */
-    PROTECT(cur_hash = arc_hash(cur, nodes, FALSE, FALSE));
+    PROTECT(cur_hash = arcs2coords(cur, nodes, FALSE));
 
     /* match the current arc IDs to the reference arc IDs. */
     PROTECT(try = match(ref_hash, cur_hash, 0));
@@ -158,44 +161,53 @@ SEXP mean_str, mean_dir, cur, cur_hash, try;
   for (j = 0; j < nrow; j++)
     mstr[j] /= cumw;
 
-  /* split arc strength from direction strength. */
-  for (i = 0; i < nnodes; i++) {
+  /* map each ordered pair of nodes to its row in the reference object. */
+  ref = VECTOR_ELT(strength, 0);
+  PROTECT(from = match(nodes, VECTOR_ELT(ref, 0), 0));
+  PROTECT(to = match(nodes, VECTOR_ELT(ref, 1), 0));
+  fm = INTEGER(from);
+  tm = INTEGER(to);
+  row = Calloc1D(nnodes * nnodes, sizeof(int));
+  for (i = 0; i < nnodes * nnodes; i++)
+    row[i] = -1;
+  for (j = 0; j < nrow; j++)
+    row[CMC(fm[j] - 1, tm[j] - 1, nnodes)] = j;
 
-    for (j = i + 1; j < nnodes; j++) {
+  /* split arc strength from direction strength, once for each pair. */
+  for (j = 0; j < nrow; j++) {
 
-      /* extracting and storing the strength and the directions of the arcs
-       * relies crucially on the arcs being stored in an order the matches how
-       * they would be stored in column-major order in an adjacency matrix. */
-      fwd = mstr[CMC(j, i, nnodes) - i - 1];
-      bkwd = mstr[CMC(i, j, nnodes) - j];
-      sumd = fwd + bkwd;
+    int rev = row[CMC(tm[j] - 1, fm[j] - 1, nnodes)];
 
-      /* round down strengths that are > 1 due to floating point rounding. */
-      if (sumd > 1) {
+    if ((rev >= 0) && (rev < j))
+      continue;
 
-        fwd /= sumd;
-        bkwd /= sumd;
-        sumd = 1;
+    fwd = mstr[j];
+    bkwd = (rev >= 0) ? mstr[rev] : 0;
+    sumd = fwd + bkwd;
 
-      }/*THEN*/
+    /* round down strengths that are > 1 due to floating point rounding. */
+    if (sumd > 1) {
 
-      mstr[CMC(j, i, nnodes) - i - 1] = mstr[CMC(i, j, nnodes) - j] = sumd;
+      fwd /= sumd;
+      bkwd /= sumd;
+      sumd = 1;
 
-      if (bkwd + fwd > 0) {
+    }/*THEN*/
 
-        mdir[CMC(j, i, nnodes) - i - 1] = fwd / sumd;
-        mdir[CMC(i, j, nnodes) - j] = bkwd / sumd;
+    mstr[j] = sumd;
+    mdir[j] = (sumd > 0) ? fwd / sumd : 0;
 
-      }/*THEN*/
-      else {
+    if (rev >= 0) {
 
-        mdir[CMC(j, i, nnodes) - i - 1] = mdir[CMC(i, j, nnodes) - j] = 0;
+      mstr[rev] = sumd;
+      mdir[rev] = (sumd > 0) ? bkwd / sumd : 0;
 
-      }/*ELSE*/
-
-    }/*FOR*/
+    }/*THEN*/
 
   }/*FOR*/
+
+  Free1D(row);
+  UNPROTECT(2);
 
   UNPROTECT(2);
 
@@ -209,7 +221,7 @@ double *w = REAL(weights);
 const char *m = NULL;
 SEXP ref, ref_hash, mean_df, method;
 
-  /* initialize the result using the first bn.strength object as a reference. */
+  /* initialize the result from the first bn.strength object. */
   ref = VECTOR_ELT(strength, 0);
   ncol = length(ref);
   nrow = length(VECTOR_ELT(ref, 0));
@@ -222,7 +234,7 @@ SEXP ref, ref_hash, mean_df, method;
   minimal_data_frame(mean_df, nrow);
 
   /* compute the arc IDs to match arcs of later bn.strength objects. */
-  PROTECT(ref_hash = arc_hash(ref, nodes, FALSE, FALSE));
+  PROTECT(ref_hash = arcs2coords(ref, nodes, FALSE));
 
   /* switch backend according to how the strengths were computed. */
   method = getAttrib(ref, BN_MethodSymbol);
@@ -231,9 +243,10 @@ SEXP ref, ref_hash, mean_df, method;
   if ((strcmp(m, "score") == 0) || (strcmp(m, "test") == 0))
     mean_strength_overall(&mean_df, strength, nodes, nrow, nstr, ref_hash, w);
   else if ((strcmp(m, "bootstrap") == 0) || (strcmp(m, "bayes-factor") == 0))
-    mean_strength_direction(&mean_df, strength, nodes, nrow, nstr, ref_hash, w);
+    mean_strength_direction(&mean_df, strength, nodes, nrow, nstr, ref_hash,
+      w);
   else
-    error("arc strength computed with unkown method '%s'.", m);
+    error("arc strength computed with unknown method '%s'.", m);
 
   UNPROTECT(2);
 

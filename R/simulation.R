@@ -1,8 +1,8 @@
 # do a partial ordering of the nodes of a graph.
-topological.ordering = function(x, start = NULL, reverse = FALSE,
+topological.ordering = function(x, start, reverse = FALSE,
     debug = FALSE) {
 
-  if (is.null(start))
+  if (missing(start))
     roots = root.leaf.nodes(x, leaf = reverse)
   else
     roots = start
@@ -13,7 +13,7 @@ topological.ordering = function(x, start = NULL, reverse = FALSE,
                 reverse = reverse,
                 debug = debug)
 
-  if (is.null(start))
+  if (missing(start))
     return(names(sort(to.do)))
   else
     return(names(sort(to.do[to.do > 0])))
@@ -22,13 +22,11 @@ topological.ordering = function(x, start = NULL, reverse = FALSE,
 
 # use the Logic Sampling (LS) algorithm as described in "Bayesian Artificial
 # Intelligence", Korb & Nicholson, chap 3.6.1.
-rbn.backend = function(x, n, fix = TRUE, debug = FALSE) {
+rbn.backend = function(x, n, debug = FALSE) {
 
   .Call(call_rbn_master,
         fitted = x,
         n = as.integer(n),
-        fix = fix,
-        add.metadata = FALSE,
         debug = debug)
 
 }#RBN.BACKEND

@@ -4,7 +4,6 @@ dedup.backend = function(data, threshold, debug = FALSE) {
   .Call(call_dedup,
         data = data,
         threshold = threshold,
-        complete = attr(data, "metadata")$complete.nodes,
         debug = debug)
 
 }#DEDUP.BACKEND
